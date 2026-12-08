@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#0b110d" />
+  <meta
+    name="description"
+    content="Painel oficial do clã Olímpia BR no Plants On Fire: placar de guerras, progressão dos membros, fases, decks recomendados e votação."
+  />
+  <title>Olímpia BR — Plants On Fire</title>
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600;700&family=Outfit:wght@600;700;800&display=swap"
+    rel="stylesheet"
+  />
+
+  <link rel="stylesheet" href="./css/tokens.css" />
+  <link rel="stylesheet" href="./css/styles.css" />
+  <link rel="stylesheet" href="./css/components.css" />
+
+  <!-- Chart.js via CDN para gráficos de evolução dos jogadores -->
+  <script
+    src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"
+    defer
+  ></script>
+</head>
+<body>
+  <a href="#main-content" class="skip-link">Pular para o conteúdo principal</a>
+
+  <div class="app-shell">
+    <header id="app-header" class="app-header" role="banner"></header>
+
+    <main id="main-content" class="app-main" tabindex="-1">
+      <div class="loading-state" role="status" aria-live="polite">
+        <div class="spinner" aria-hidden="true"></div>
+        <p>Carregando painel do clã Olímpia BR…</p>
+      </div>
+    </main>
+
+    <nav
+      id="mobile-nav"
+      class="mobile-nav"
+      aria-label="Navegação principal mobile"
+    ></nav>
+  </div>
+
+  <!-- Contêiner acessível de notificações (toasts) -->
+  <div
+    id="toast-container"
+    class="toast-container"
+    role="region"
+    aria-label="Notificações"
+    aria-live="polite"
+  ></div>
+
+  <!-- Raiz do modal acessível -->
+  <div id="modal-root" class="modal-root" hidden></div>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>

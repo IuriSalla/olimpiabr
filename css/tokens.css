@@ -1,0 +1,74 @@
+/* ==========================================================================
+   Olímpia BR — Design Tokens (Dark Clean: Plantas + Fogo)
+   ========================================================================== */
+
+:root {
+  /* Superfícies sóbrias e limpas */
+  --bg-base: #0a0f0c;
+  --bg-surface: #111814;
+  --bg-elevated: #17211b;
+  --bg-card-hover: #1c2821;
+  --bg-input: #0c120f;
+
+  /* Paleta da marca: Verde Botânico + Laranja Brasa */
+  --brand-green: #22c55e;
+  --brand-green-bright: #4ade80;
+  --brand-green-dim: rgba(34, 197, 94, 0.12);
+  --brand-fire: #f97316;
+  --brand-fire-bright: #fb923c;
+  --brand-fire-dim: rgba(249, 115, 22, 0.13);
+
+  --grad-fire: linear-gradient(135deg, #f97316 0%, #ea580c 100%);
+  --grad-plant: linear-gradient(135deg, #22c55e 0%, #16a34a 100%);
+  --grad-hero: radial-gradient(
+      ellipse at 100% 0%,
+      rgba(249, 115, 22, 0.14),
+      transparent 52%
+    ),
+    radial-gradient(
+      ellipse at 0% 100%,
+      rgba(34, 197, 94, 0.1),
+      transparent 50%
+    ),
+    #111814;
+
+  /* Texto */
+  --text-primary: #eef5f0;
+  --text-secondary: #9cb2a4;
+  --text-muted: #6c8274;
+  --text-on-accent: #07120a;
+
+  /* Bordas sutis */
+  --border-subtle: rgba(156, 178, 164, 0.12);
+  --border-strong: rgba(156, 178, 164, 0.24);
+  --border-green: rgba(74, 222, 128, 0.34);
+  --border-fire: rgba(251, 146, 60, 0.36);
+
+  /* Semântica */
+  --status-success: #22c55e;
+  --status-success-bg: rgba(34, 197, 94, 0.12);
+  --status-warning: #f59e0b;
+  --status-warning-bg: rgba(245, 158, 11, 0.13);
+  --status-danger: #f43f5e;
+  --status-danger-bg: rgba(244, 63, 94, 0.13);
+  --status-info: #38bdf8;
+  --status-info-bg: rgba(56, 189, 248, 0.12);
+
+  /* Tipografia */
+  --font-display: "Outfit", system-ui, -apple-system, sans-serif;
+  --font-body: "Inter", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+
+  /* Raios e Sombras */
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-full: 9999px;
+
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.28);
+  --shadow-md: 0 10px 30px rgba(0, 0, 0, 0.42);
+
+  /* Layout */
+  --mobile-nav-height: 64px;
+  --container-max: 1120px;
+}

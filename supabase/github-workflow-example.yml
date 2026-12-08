@@ -1,0 +1,46 @@
+name: Aplicar SQL no Supabase
+
+# Disparo manual pela aba "Actions" do GitHub (não roda em push comum).
+# Pré-requisito: cadastre o Secret `SUPABASE_DB_URL` em:
+#   GitHub → Settings → Secrets and variables → Actions → New repository secret
+#
+# Dica: runners do GitHub usam IPv4; no painel do Supabase (Connect → Session Pooler),
+# copie a connection string do Pooler (IPv4) para usar em `SUPABASE_DB_URL`.
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_admin_seed:
+        description: "Aplicar também supabase/seed_admins.sql (3 admins base)?"
+        type: boolean
+        default: true
+
+jobs:
+  apply-sql:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout do repositório
+        uses: actions/checkout@v4
+
+      - name: Instalar cliente PostgreSQL (psql)
+        run: sudo apt-get update && sudo apt-get install -y postgresql-client
+
+      - name: Validar secret SUPABASE_DB_URL
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: |
+          if [ -z "$SUPABASE_DB_URL" ]; then
+            echo "Erro: configure o secret SUPABASE_DB_URL nas configurações do repositório."
+            exit 1
+          fi
+
+      - name: Aplicar supabase/schema.sql
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -f supabase/schema.sql
+
+      - name: Aplicar supabase/seed_admins.sql
+        if: ${{ inputs.run_admin_seed }}
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -f supabase/seed_admins.sql
