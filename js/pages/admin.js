@@ -933,7 +933,6 @@ export async function renderAdminPage(container, { currentUser, refreshApp }) {
                 <tr>
                   <th>Semana</th>
                   <th>Ciclo (Terça a Terça)</th>
-                  <th>Meta</th>
                   <th>Situação</th>
                   <th>Ações</th>
                 </tr>
@@ -948,7 +947,6 @@ export async function renderAdminPage(container, { currentUser, refreshApp }) {
                       <td class="mono card-muted" style="font-size:0.78rem;">
                         ${formatDateTime(w.start_at)} → ${formatDateTime(w.end_at)}
                       </td>
-                      <td class="mono">${formatPointsK(w.min_points_k || 150)}</td>
                       <td><span class="badge ${weekStatusBadgeClass(st)}">${weekStatusLabel(
                       st
                     )}</span></td>
@@ -1043,21 +1041,13 @@ export async function renderAdminPage(container, { currentUser, refreshApp }) {
                 )}" />
               </div>
             </div>
-            <div class="form-grid cols-2">
-              <div class="field">
-                <label for="wk-status">Situação</label>
-                <select id="wk-status" name="status" class="select">
-                  <option value="active" ${week?.status === "active" ? "selected" : ""}>Ativa</option>
-                  <option value="upcoming" ${!week || week.status === "upcoming" ? "selected" : ""}>Agendada</option>
-                  <option value="finished" ${week?.status === "finished" ? "selected" : ""}>Encerrada</option>
-                </select>
-              </div>
-              <div class="field">
-                <label for="wk-min">Meta semanal (em K)</label>
-                <input id="wk-min" name="min_points_k" type="number" min="0" step="5" class="input mono" value="${escapeHtml(
-                  week?.min_points_k ?? clubSettings.default_min_week_points_k ?? 150
-                )}" />
-              </div>
+            <div class="field">
+              <label for="wk-status">Situação</label>
+              <select id="wk-status" name="status" class="select">
+                <option value="active" ${week?.status === "active" ? "selected" : ""}>Ativa</option>
+                <option value="upcoming" ${!week || week.status === "upcoming" ? "selected" : ""}>Agendada</option>
+                <option value="finished" ${week?.status === "finished" ? "selected" : ""}>Encerrada</option>
+              </select>
             </div>
             <div class="modal-footer">
               <button type="button" class="btn btn-ghost" data-close-modal>Cancelar</button>
@@ -1081,7 +1071,7 @@ export async function renderAdminPage(container, { currentUser, refreshApp }) {
               start_at: startIso,
               end_at: endIso,
               status: f.status.value,
-              min_points_k: Number(f.min_points_k.value) || 150,
+              min_points_k: clubSettings.goal_1_k || 100,
             });
             rememberedWeekId = saved.id;
             closeModal();
@@ -1318,11 +1308,35 @@ export async function renderAdminPage(container, { currentUser, refreshApp }) {
     <div class="page-section">
       <div class="card">
         <div class="card-header">
-          <h2 class="card-title">Regras do Clube</h2>
+          <div>
+            <h2 class="card-title">Metas Gerais & Regras do Clube</h2>
+            <p class="card-muted">As 3 metas são gerais (não por fase) e aparecem como selos e percentual na lista de jogadores.</p>
+          </div>
         </div>
 
         <form id="club-settings-form" class="form-grid">
           <div class="form-grid cols-3">
+            <div class="field">
+              <label for="cfg-goal-1">Meta 1 — Base (em K) *</label>
+              <input id="cfg-goal-1" name="goal_1_k" type="number" min="1" step="5" required class="input mono" value="${escapeHtml(
+                clubSettings.goal_1_k ?? 100
+              )}" />
+            </div>
+            <div class="field">
+              <label for="cfg-goal-2">Meta 2 — Intermediária (em K) *</label>
+              <input id="cfg-goal-2" name="goal_2_k" type="number" min="2" step="5" required class="input mono" value="${escapeHtml(
+                clubSettings.goal_2_k ?? 180
+              )}" />
+            </div>
+            <div class="field">
+              <label for="cfg-goal-3">Meta 3 — Elite (em K) *</label>
+              <input id="cfg-goal-3" name="goal_3_k" type="number" min="3" step="5" required class="input mono" value="${escapeHtml(
+                clubSettings.goal_3_k ?? 250
+              )}" />
+            </div>
+          </div>
+
+          <div class="form-grid cols-2">
             <div class="field">
               <label for="cfg-limit">Limite de membros</label>
               <input id="cfg-limit" name="member_limit" type="number" min="10" max="200" class="input mono" value="${escapeHtml(
@@ -1335,12 +1349,6 @@ export async function renderAdminPage(container, { currentUser, refreshApp }) {
                 clubSettings.attempts_per_boss
               )}" />
             </div>
-            <div class="field">
-              <label for="cfg-min-k">Meta semanal padrão (K)</label>
-              <input id="cfg-min-k" name="default_min_week_points_k" type="number" min="0" step="5" class="input mono" value="${escapeHtml(
-                clubSettings.default_min_week_points_k
-              )}" />
-            </div>
           </div>
 
           <div class="field">
@@ -1351,7 +1359,7 @@ export async function renderAdminPage(container, { currentUser, refreshApp }) {
           </div>
 
           <div>
-            <button type="submit" class="btn btn-green btn-sm">Salvar configurações</button>
+            <button type="submit" class="btn btn-green btn-sm">Salvar metas e configurações</button>
           </div>
         </form>
       </div>
@@ -1406,14 +1414,20 @@ export async function renderAdminPage(container, { currentUser, refreshApp }) {
   mount.querySelector("#club-settings-form")?.addEventListener("submit", async (e) => {
     e.preventDefault();
     const f = e.currentTarget;
-    await repository.updateClubSettings({
-      member_limit: Number(f.member_limit.value) || 50,
-      attempts_per_boss: Number(f.attempts_per_boss.value) || 3,
-      default_min_week_points_k: Number(f.default_min_week_points_k.value) || 150,
-      ranking_rule_note: f.ranking_rule_note.value.trim(),
-    });
-    showToast("Configurações salvas.", "success");
-    await refreshApp();
+    try {
+      await repository.updateClubSettings({
+        goal_1_k: Number(f.goal_1_k.value),
+        goal_2_k: Number(f.goal_2_k.value),
+        goal_3_k: Number(f.goal_3_k.value),
+        member_limit: Number(f.member_limit.value) || 50,
+        attempts_per_boss: Number(f.attempts_per_boss.value) || 3,
+        ranking_rule_note: f.ranking_rule_note.value.trim(),
+      });
+      showToast("Metas gerais e configurações salvas.", "success");
+      await refreshApp();
+    } catch (err) {
+      showToast(err.message || "Erro ao salvar configurações.", "error");
+    }
   });
 
   mount.querySelector("#admin-password-form")?.addEventListener("submit", async (e) => {

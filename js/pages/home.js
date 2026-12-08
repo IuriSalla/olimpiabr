@@ -1,5 +1,6 @@
 /**
- * Página Início — 100% Português (BR), limpa e com estados vazios claros.
+ * Página Início — Miniatura do clã, 3 Metas Gerais (Meta 1, Meta 2, Meta 3),
+ * chefes da semana e Top 5 com selos das metas batidas.
  */
 
 import { repository } from "../data/repository.js";
@@ -10,6 +11,7 @@ import {
   formatPointsK,
   formatShortDate,
   getWeekStatus,
+  renderGoalBadgesHtml,
   weekStatusBadgeClass,
   weekStatusLabel,
 } from "../utils/sanitize.js";
@@ -20,10 +22,10 @@ export async function renderHomePage(container, { currentUser }) {
   const ctx = await repository.getDashboardContext();
   const {
     clubSettings,
+    generalGoals,
     playerStats,
     currentWeek,
     currentWeekBosses,
-    minWeekPointsK,
     pendingEntries,
     decks,
     bossDecks,
@@ -33,7 +35,10 @@ export async function renderHomePage(container, { currentUser }) {
   const activePlayers = playerStats.filter((p) => p.active);
   const clubWeekTotalK =
     Math.round(activePlayers.reduce((sum, p) => sum + p.currentWeekTotalK, 0) * 10) / 10;
-  const goalMetCount = activePlayers.filter((p) => !p.belowGoal).length;
+
+  const hit1Count = activePlayers.filter((p) => p.goalInfo.hit1).length;
+  const hit2Count = activePlayers.filter((p) => p.goalInfo.hit2).length;
+  const hit3Count = activePlayers.filter((p) => p.goalInfo.hit3).length;
 
   const top5 = [...activePlayers]
     .filter((p) => p.currentWeekTotalK > 0)
@@ -53,7 +58,6 @@ export async function renderHomePage(container, { currentUser }) {
       return {
         name: deck ? deck.name : "Deck removido",
         pct: Math.round((bestCount / votes.length) * 100),
-        hasDeck: Boolean(deck),
       };
     }
     const firstLink = bossDecks.find((bd) => bd.boss_id === bossId);
@@ -61,7 +65,6 @@ export async function renderHomePage(container, { currentUser }) {
     return {
       name: deck ? deck.name : "Nenhum deck montado",
       pct: 0,
-      hasDeck: Boolean(deck),
     };
   }
 
@@ -69,32 +72,40 @@ export async function renderHomePage(container, { currentUser }) {
 
   container.innerHTML = `
     <section class="page-section">
-      <!-- Resumo da Semana -->
+      <!-- Resumo da Semana com miniatura do clã -->
       <div class="card card-hero">
-        <div style="display:flex; flex-wrap:wrap; align-items:flex-start; justify-content:space-between; gap:1rem;">
-          <div style="display:flex; flex-direction:column; gap:0.35rem;">
-            <div style="display:flex; flex-wrap:wrap; align-items:center; gap:0.45rem;">
-              <span class="badge badge-green">${escapeHtml(clubSettings.club_name)}</span>
-              ${
-                currentWeek
-                  ? `<span class="badge ${weekStatusBadgeClass(weekStatus)}">${weekStatusLabel(
-                      weekStatus
-                    )}</span>`
-                  : ""
-              }
-              ${
-                currentWeek
-                  ? `<span class="card-muted mono" style="font-size:0.78rem;">${formatShortDate(
-                      currentWeek.start_at
-                    )} – ${formatShortDate(currentWeek.end_at)} · Meta ${formatPointsK(
-                      minWeekPointsK
-                    )}</span>`
-                  : ""
-              }
+        <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:1rem;">
+          <div style="display:flex; align-items:center; gap:0.9rem;">
+            <div class="clan-emblem-md">
+              <img src="./assets/clan-emblem.jpg" alt="Escudo Olímpia BR" />
             </div>
-            <h1 class="page-title">Corrida do Clube · ${escapeHtml(
-              currentWeek ? currentWeek.label : "Sem semana ativa"
-            )}</h1>
+            <div style="display:flex; flex-direction:column; gap:0.32rem;">
+              <div style="display:flex; flex-wrap:wrap; align-items:center; gap:0.4rem;">
+                <span class="badge badge-green">${escapeHtml(clubSettings.club_name)}</span>
+                ${
+                  currentWeek
+                    ? `<span class="badge ${weekStatusBadgeClass(weekStatus)}">${weekStatusLabel(
+                        weekStatus
+                      )}</span>`
+                    : ""
+                }
+                ${
+                  currentWeek
+                    ? `<span class="card-muted mono" style="font-size:0.76rem;">${formatShortDate(
+                        currentWeek.start_at
+                      )} – ${formatShortDate(currentWeek.end_at)}</span>`
+                    : ""
+                }
+              </div>
+              <h1 class="page-title">Corrida do Clube · ${escapeHtml(
+                currentWeek ? currentWeek.label : "Sem semana ativa"
+              )}</h1>
+              <div class="goal-badges" style="margin-top:0.15rem;">
+                <span class="badge badge-goal-1 mono">Meta 1: ${formatPointsK(generalGoals.goal_1_k)}</span>
+                <span class="badge badge-goal-2 mono">Meta 2: ${formatPointsK(generalGoals.goal_2_k)}</span>
+                <span class="badge badge-goal-3 mono">Meta 3: ${formatPointsK(generalGoals.goal_3_k)}</span>
+              </div>
+            </div>
           </div>
 
           <div style="display:flex; flex-direction:column; align-items:flex-end; gap:0.6rem;">
@@ -122,15 +133,16 @@ export async function renderHomePage(container, { currentUser }) {
         </div>
       </div>
 
-      <!-- 4 indicadores essenciais -->
+      <!-- Indicadores gerais -->
       <div class="grid-kpi">
         <div class="kpi-card">
           <span class="kpi-label">Total do Clube</span>
           <span class="kpi-value accent-fire mono">${formatPointsK(clubWeekTotalK)}</span>
         </div>
         <div class="kpi-card">
-          <span class="kpi-label">Na Meta</span>
-          <span class="kpi-value accent-green mono">${goalMetCount}/${activePlayers.length}</span>
+          <span class="kpi-label">Meta 1 (${formatPointsK(generalGoals.goal_1_k)})</span>
+          <span class="kpi-value accent-green mono">${hit1Count}/${activePlayers.length}</span>
+          <span class="kpi-meta">M2: ${hit2Count} · M3: ${hit3Count}</span>
         </div>
         <div class="kpi-card">
           <span class="kpi-label">Decks Cadastrados</span>
@@ -200,13 +212,18 @@ export async function renderHomePage(container, { currentUser }) {
               .map(
                 (p, idx) => `
               <li class="rank-item">
-                <div style="display:flex; align-items:center; gap:0.7rem;">
+                <div style="display:flex; align-items:center; gap:0.7rem; min-width:0;">
                   <span class="rank-pos pos-${idx + 1}">${idx + 1}</span>
-                  <div>
-                    <a href="#/players/${encodeURIComponent(p.id)}" class="player-link">
-                      ${escapeHtml(p.nickname)}
-                    </a>
-                    <div class="card-muted mono" style="font-size:0.75rem;">Poder ${p.account_power_pct}%</div>
+                  <div style="min-width:0;">
+                    <div style="display:flex; flex-wrap:wrap; align-items:center; gap:0.35rem;">
+                      <a href="#/players/${encodeURIComponent(p.id)}" class="player-link">
+                        ${escapeHtml(p.nickname)}
+                      </a>
+                      ${renderGoalBadgesHtml(p.goalInfo)}
+                    </div>
+                    <div class="card-muted mono" style="font-size:0.74rem;">
+                      Poder ${p.account_power_pct}% · ${escapeHtml(p.goalInfo.progressLabel)}
+                    </div>
                   </div>
                 </div>
                 <strong class="mono" style="color:var(--brand-green-bright);">

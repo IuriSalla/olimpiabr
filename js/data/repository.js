@@ -8,7 +8,7 @@
 
 import { mockAdapter } from "./mockAdapter.js";
 // import { supabaseAdapter } from "./supabaseAdapter.js";
-import { getWeekStatus } from "../utils/sanitize.js";
+import { evaluatePlayerGoals, getWeekStatus } from "../utils/sanitize.js";
 
 const activeAdapter = mockAdapter;
 // const activeAdapter = supabaseAdapter;
@@ -106,8 +106,13 @@ export const repository = {
     const approvedEntries = scoreEntries.filter((s) => s.status === "approved");
     const pendingEntries = scoreEntries.filter((s) => s.status === "pending");
 
-    const minWeekPointsK =
-      currentWeek?.min_points_k ?? clubSettings.default_min_week_points_k ?? 150;
+    // 3 Metas Gerais definidas pelo Admin (não por fase)
+    const generalGoals = {
+      goal_1_k: Number(clubSettings.goal_1_k) || 100,
+      goal_2_k: Number(clubSettings.goal_2_k) || 180,
+      goal_3_k: Number(clubSettings.goal_3_k) || 250,
+    };
+    const minWeekPointsK = generalGoals.goal_1_k;
 
     // Melhor pontuação aprovada por (player_id, boss_id)
     const bestByPlayerBoss = new Map();
@@ -148,6 +153,7 @@ export const repository = {
       const playerEntries = scoreEntries.filter((s) => s.player_id === player.id);
       const lastUpdate = playerEntries.length ? playerEntries[0].created_at : player.created_at;
       const pendingCount = pendingEntries.filter((s) => s.player_id === player.id).length;
+      const goalInfo = evaluatePlayerGoals(currentWeekTotalK, generalGoals);
 
       return {
         ...player,
@@ -156,12 +162,14 @@ export const repository = {
         totalAccumulatedK,
         lastUpdate,
         pendingCount,
-        belowGoal: player.active && currentWeekTotalK < minWeekPointsK,
+        goalInfo,
+        belowGoal: player.active && !goalInfo.hit1,
       };
     });
 
     return {
       clubSettings,
+      generalGoals,
       cardCatalog,
       players,
       playerCards,

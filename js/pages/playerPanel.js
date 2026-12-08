@@ -13,6 +13,7 @@ import {
   formatPointsK,
   getWeekStatus,
   parsePointsK,
+  renderGoalBadgesHtml,
   sanitizeUrl,
   scoreStatusBadgeClass,
   scoreStatusLabel,
@@ -30,12 +31,12 @@ export async function renderPlayerPanelPage(container, { currentUser, refreshApp
   const {
     currentWeek,
     currentWeekBosses,
+    generalGoals,
     decks,
     bossDecks,
     scoreEntries,
     deckVotes,
     bosses,
-    minWeekPointsK,
     playerStats,
   } = ctx;
 
@@ -67,16 +68,26 @@ export async function renderPlayerPanelPage(container, { currentUser, refreshApp
 
   container.innerHTML = `
     <section class="page-section">
-      <!-- Cabeçalho minimalista -->
+      <!-- Cabeçalho minimalista com metas batidas e % rumo à próxima meta -->
       <div class="page-header">
-        <div>
-          <h1 class="page-title">Olá, ${escapeHtml(currentUser.nickname)}</h1>
+        <div style="width:100%; max-width:460px;">
+          <div style="display:flex; flex-wrap:wrap; align-items:center; gap:0.45rem;">
+            <h1 class="page-title">Olá, ${escapeHtml(currentUser.nickname)}</h1>
+            ${renderGoalBadgesHtml(myStats.goalInfo)}
+          </div>
           <p class="page-subtitle">
             ${escapeHtml(currentWeek ? currentWeek.label : "Corrida do Clube")} ·
-            Sua soma: <strong class="mono">${formatPointsK(
-              myStats.currentWeekTotalK
-            )}</strong> / ${formatPointsK(minWeekPointsK)}
+            Total: <strong class="mono">${formatPointsK(myStats.currentWeekTotalK)}</strong>
+            (${escapeHtml(myStats.goalInfo.progressLabel)})
           </p>
+          <div class="progress-track" style="margin-top:0.45rem;">
+            <div class="progress-fill" style="width:${myStats.goalInfo.progressPct}%;"></div>
+          </div>
+          <div class="card-muted mono" style="font-size:0.72rem; margin-top:0.3rem;">
+            Meta 1: ${formatPointsK(generalGoals.goal_1_k)} · Meta 2: ${formatPointsK(
+    generalGoals.goal_2_k
+  )} · Meta 3: ${formatPointsK(generalGoals.goal_3_k)}
+          </div>
         </div>
       </div>
 

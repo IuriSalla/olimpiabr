@@ -90,14 +90,16 @@ export function createSeedData() {
   ];
 
   return {
-    version: 5,
+    version: 6,
     club_settings: {
       club_name: "Olímpia BR",
       game: "Plants on Fire",
       tag: "#OLIMPIABR",
       member_limit: 50,
       attempts_per_boss: 3,
-      default_min_week_points_k: 150,
+      goal_1_k: 100,
+      goal_2_k: 180,
+      goal_3_k: 250,
       ranking_rule_note: "Soma da melhor pontuação aprovada de cada membro nos 3 chefes da semana.",
       // Senha padrão no mock (no Supabase fica apenas hash bcrypt no banco via pgcrypto)
       admin_password_mock: "olimpiabr-admin",

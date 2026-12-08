@@ -22,9 +22,9 @@ export async function renderLoginPage(container, { onLoggedIn }) {
       <section class="login-shell">
         <div class="login-card">
           <div class="login-brand">
-            <span class="brand-emblem" style="width:44px; height:44px; border-radius:12px;">
-              ${icon("flame", 22)}
-            </span>
+            <div class="clan-emblem-lg">
+              <img src="./assets/clan-emblem.jpg" alt="Escudo do clã Olímpia BR" />
+            </div>
             <h1 style="font-size:1.45rem;">Olímpia BR</h1>
             <p class="card-muted">Corrida do Clube · Plants on Fire</p>
           </div>

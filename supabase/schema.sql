@@ -16,13 +16,15 @@ create table if not exists public.admin_credentials (
 
 alter table public.admin_credentials enable row level security;
 
--- 1. Configurações do Clube (campos ajustáveis pela liderança)
+-- 1. Configurações do Clube (3 Metas Gerais + regras ajustáveis pela liderança)
 create table if not exists public.club_settings (
   id integer primary key default 1 check (id = 1),
   club_name text not null default 'Olímpia BR',
   member_limit integer not null default 50 check (member_limit >= 1),
   attempts_per_boss integer not null default 3 check (attempts_per_boss >= 1),
-  default_min_week_points_k numeric(8,1) not null default 150 check (default_min_week_points_k >= 0),
+  goal_1_k numeric(8,1) not null default 100 check (goal_1_k > 0),
+  goal_2_k numeric(8,1) not null default 180 check (goal_2_k > goal_1_k),
+  goal_3_k numeric(8,1) not null default 250 check (goal_3_k > goal_2_k),
   ranking_rule_note text not null default 'Soma da melhor pontuação aprovada de cada membro nos 3 chefes da semana.'
 );
 

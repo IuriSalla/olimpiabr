@@ -88,7 +88,9 @@ export function renderNavigation({
   headerEl.innerHTML = `
     <div class="header-inner">
       <a href="${loggedIn ? (userIsAdmin ? "#/home" : "#/player") : "#/login"}" class="brand-link" aria-label="Olímpia BR">
-        <span class="brand-emblem">${icon("flame", 18)}</span>
+        <span class="brand-emblem">
+          <img src="./assets/clan-emblem.jpg" alt="Escudo Olímpia BR" />
+        </span>
         <span>
           <span class="brand-title">Olímpia BR</span>
           <span class="brand-subtitle">Clube · Plants on Fire</span>

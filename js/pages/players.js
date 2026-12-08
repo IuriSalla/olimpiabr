@@ -1,5 +1,7 @@
 /**
- * Ranking / Tabela de Jogadores — enxuta, clara e 100% em Português (BR).
+ * Ranking / Lista de Jogadores — com as 3 Metas Gerais (Meta 1, Meta 2, Meta 3):
+ * - Exibe os selos de cada meta batida ao lado do nome do jogador
+ * - Mostra o percentual + barra de progresso rumo à próxima meta
  */
 
 import { repository } from "../data/repository.js";
@@ -8,6 +10,7 @@ import {
   formatDateTime,
   formatNumber,
   formatPointsK,
+  renderGoalBadgesHtml,
   roleBadgeClass,
   roleLabel,
 } from "../utils/sanitize.js";
@@ -16,12 +19,12 @@ const ROLE_ORDER = { lider: 3, co_lider: 2, membro: 1 };
 
 export async function renderPlayersPage(container) {
   const ctx = await repository.getDashboardContext();
-  const { playerStats, minWeekPointsK, currentWeek } = ctx;
+  const { playerStats, generalGoals, currentWeek } = ctx;
 
   const state = {
     search: "",
     role: "all",
-    onlyBelowGoal: false,
+    goalFilter: "all",
     sortKey: "currentWeekTotalK",
     sortDir: "desc",
   };
@@ -29,6 +32,7 @@ export async function renderPlayersPage(container) {
   function getValue(p, key) {
     if (key === "role") return ROLE_ORDER[p.role] || 0;
     if (key === "lastUpdate") return new Date(p.lastUpdate || 0).getTime();
+    if (key === "goalProgress") return p.goalInfo.achievedCount * 100 + p.goalInfo.progressPct;
     return Number(p[key]) || 0;
   }
 
@@ -37,7 +41,10 @@ export async function renderPlayersPage(container) {
     const filtered = playerStats.filter((p) => {
       if (!p.active) return false;
       if (state.role !== "all" && p.role !== state.role) return false;
-      if (state.onlyBelowGoal && !p.belowGoal) return false;
+      if (state.goalFilter === "below1" && p.goalInfo.hit1) return false;
+      if (state.goalFilter === "m1" && !p.goalInfo.hit1) return false;
+      if (state.goalFilter === "m2" && !p.goalInfo.hit2) return false;
+      if (state.goalFilter === "m3" && !p.goalInfo.hit3) return false;
       if (query && !p.nickname.toLowerCase().includes(query)) return false;
       return true;
     });
@@ -67,12 +74,12 @@ export async function renderPlayersPage(container) {
     if (countEl) countEl.textContent = `${rows.length} jogadores`;
 
     const columns = [
-      { key: "nickname", label: "Jogador" },
-      { key: "role", label: "Cargo" },
-      { key: "trophies", label: "Troféus" },
+      { key: "nickname", label: "Jogador & Metas" },
+      { key: "goalProgress", label: "Progresso da Meta" },
+      { key: "currentWeekTotalK", label: "Total Geral" },
       { key: "account_power_pct", label: "Poder" },
-      { key: "currentWeekTotalK", label: "Semana" },
-      { key: "totalAccumulatedK", label: "Acumulado" },
+      { key: "trophies", label: "Troféus" },
+      { key: "role", label: "Cargo" },
       { key: "lastUpdate", label: "Atualização" },
     ];
 
@@ -86,7 +93,7 @@ export async function renderPlayersPage(container) {
 
     mount.innerHTML = `
       <div class="table-wrap">
-        <table class="data-table" style="min-width:600px;">
+        <table class="data-table" style="min-width:680px;">
           <thead>
             <tr>
               ${columns
@@ -111,36 +118,47 @@ export async function renderPlayersPage(container) {
           </thead>
           <tbody>
             ${rows
-              .map(
-                (p) => `
-              <tr class="${p.belowGoal ? "row-below-goal" : ""}">
-                <td>
-                  <div style="display:flex; flex-wrap:wrap; align-items:center; gap:0.4rem;">
-                    <a href="#/players/${encodeURIComponent(p.id)}" class="player-link">
-                      ${escapeHtml(p.nickname)}
-                    </a>
-                    ${
-                      p.belowGoal
-                        ? `<span class="badge badge-danger">Abaixo da meta</span>`
-                        : ""
-                    }
-                  </div>
-                </td>
-                <td><span class="badge ${roleBadgeClass(p.role)}">${roleLabel(p.role)}</span></td>
-                <td class="mono">${formatNumber(p.trophies)}</td>
-                <td class="mono">${p.account_power_pct}%</td>
-                <td class="mono" style="font-weight:700; color:${
-                  p.belowGoal ? "var(--status-danger-text)" : "var(--brand-green-bright)"
-                };">
-                  ${formatPointsK(p.currentWeekTotalK)}
-                </td>
-                <td class="mono">${formatPointsK(p.totalAccumulatedK)}</td>
-                <td class="card-muted mono" style="font-size:0.76rem;">
-                  ${formatDateTime(p.lastUpdate)}
-                </td>
-              </tr>
-            `
-              )
+              .map((p) => {
+                const g = p.goalInfo;
+                return `
+                <tr class="${p.belowGoal ? "row-below-goal" : ""}">
+                  <td>
+                    <div style="display:flex; flex-wrap:wrap; align-items:center; gap:0.38rem;">
+                      <a href="#/players/${encodeURIComponent(p.id)}" class="player-link">
+                        ${escapeHtml(p.nickname)}
+                      </a>
+                      ${renderGoalBadgesHtml(g)}
+                    </div>
+                  </td>
+                  <td>
+                    <div class="goal-progress-cell">
+                      <div class="goal-progress-head">
+                        <span class="card-muted">${
+                          g.nextGoalNumber === null
+                            ? "Todas batidas"
+                            : `Rumo à Meta ${g.nextGoalNumber}`
+                        }</span>
+                        <strong class="mono">${g.progressPct}%</strong>
+                      </div>
+                      <div class="progress-track" aria-label="${escapeHtml(g.progressLabel)}">
+                        <div class="progress-fill" style="width:${g.progressPct}%;"></div>
+                      </div>
+                    </div>
+                  </td>
+                  <td class="mono" style="font-weight:700; color:${
+                    p.belowGoal ? "var(--status-danger-text)" : "var(--brand-green-bright)"
+                  };">
+                    ${formatPointsK(p.currentWeekTotalK)}
+                  </td>
+                  <td class="mono">${p.account_power_pct}%</td>
+                  <td class="mono">${formatNumber(p.trophies)}</td>
+                  <td><span class="badge ${roleBadgeClass(p.role)}">${roleLabel(p.role)}</span></td>
+                  <td class="card-muted mono" style="font-size:0.76rem;">
+                    ${formatDateTime(p.lastUpdate)}
+                  </td>
+                </tr>
+              `;
+              })
               .join("")}
           </tbody>
         </table>
@@ -166,11 +184,14 @@ export async function renderPlayersPage(container) {
       <div class="page-header">
         <div>
           <h1 class="page-title">Ranking do Clube</h1>
-          <p class="page-subtitle">
-            ${escapeHtml(
-              currentWeek ? currentWeek.label : "Clube"
-            )} · Meta semanal: <strong class="mono">${formatPointsK(minWeekPointsK)}</strong>
-          </p>
+          <div style="display:flex; flex-wrap:wrap; align-items:center; gap:0.4rem; margin-top:0.35rem;">
+            <span class="card-muted" style="font-size:0.82rem;">${escapeHtml(
+              currentWeek ? currentWeek.label : "Metas gerais"
+            )}:</span>
+            <span class="badge badge-goal-1 mono">Meta 1 · ${formatPointsK(generalGoals.goal_1_k)}</span>
+            <span class="badge badge-goal-2 mono">Meta 2 · ${formatPointsK(generalGoals.goal_2_k)}</span>
+            <span class="badge badge-goal-3 mono">Meta 3 · ${formatPointsK(generalGoals.goal_3_k)}</span>
+          </div>
         </div>
         <span id="players-count-label" class="badge badge-neutral"></span>
       </div>
@@ -186,6 +207,15 @@ export async function renderPlayersPage(container) {
             autocomplete="off"
           />
 
+          <label for="players-goal-filter" class="sr-only">Filtrar por meta</label>
+          <select id="players-goal-filter" class="select">
+            <option value="all">Todas as metas</option>
+            <option value="below1">Abaixo da Meta 1</option>
+            <option value="m1">Bateu Meta 1+</option>
+            <option value="m2">Bateu Meta 2+</option>
+            <option value="m3">Bateu Meta 3</option>
+          </select>
+
           <label for="players-role-filter" class="sr-only">Cargo</label>
           <select id="players-role-filter" class="select">
             <option value="all">Todos os cargos</option>
@@ -193,11 +223,6 @@ export async function renderPlayersPage(container) {
             <option value="co_lider">Co-líder</option>
             <option value="membro">Membro</option>
           </select>
-
-          <label class="filter-pill">
-            <input id="players-below-goal" type="checkbox" />
-            <span>Abaixo da meta</span>
-          </label>
         </div>
 
         <div id="players-table-mount"></div>
@@ -209,12 +234,12 @@ export async function renderPlayersPage(container) {
     state.search = e.target.value;
     renderTable();
   });
-  container.querySelector("#players-role-filter")?.addEventListener("change", (e) => {
-    state.role = e.target.value;
+  container.querySelector("#players-goal-filter")?.addEventListener("change", (e) => {
+    state.goalFilter = e.target.value;
     renderTable();
   });
-  container.querySelector("#players-below-goal")?.addEventListener("change", (e) => {
-    state.onlyBelowGoal = e.target.checked;
+  container.querySelector("#players-role-filter")?.addEventListener("change", (e) => {
+    state.role = e.target.value;
     renderTable();
   });
 

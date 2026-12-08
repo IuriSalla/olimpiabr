@@ -5,8 +5,8 @@
 import { createSeedData } from "./seed.js";
 import { generateId, parsePointsK, validateDeckCards } from "../utils/sanitize.js";
 
-const STORAGE_KEY = "olimpiabr_pof_v5";
-const SESSION_KEY = "olimpiabr_pof_session_v5";
+const STORAGE_KEY = "olimpiabr_pof_v6";
+const SESSION_KEY = "olimpiabr_pof_session_v6";
 
 function deepClone(obj) {
   return JSON.parse(JSON.stringify(obj));
@@ -86,7 +86,25 @@ export const mockAdapter = {
 
   async updateClubSettings(patch) {
     const db = loadDb();
-    db.club_settings = { ...db.club_settings, ...patch };
+    const merged = { ...db.club_settings, ...patch };
+    const g1 = Number(merged.goal_1_k);
+    const g2 = Number(merged.goal_2_k);
+    const g3 = Number(merged.goal_3_k);
+    if (
+      !Number.isFinite(g1) ||
+      !Number.isFinite(g2) ||
+      !Number.isFinite(g3) ||
+      g1 <= 0 ||
+      !(g1 < g2 && g2 < g3)
+    ) {
+      throw new Error("As metas gerais devem ser crescentes (Meta 1 < Meta 2 < Meta 3).");
+    }
+    db.club_settings = {
+      ...merged,
+      goal_1_k: g1,
+      goal_2_k: g2,
+      goal_3_k: g3,
+    };
     saveDb(db);
     return deepClone(db.club_settings);
   },

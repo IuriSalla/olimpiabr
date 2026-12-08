@@ -9,6 +9,7 @@ import {
   formatDateTime,
   formatNumber,
   formatPointsK,
+  renderGoalBadgesHtml,
   roleBadgeClass,
   roleLabel,
   sanitizeUrl,
@@ -70,6 +71,22 @@ export async function renderPlayerDetailPage(container, { params }) {
         <div style="display:flex; flex-wrap:wrap; align-items:center; gap:0.5rem;">
           <h1 class="page-title">${escapeHtml(player.nickname)}</h1>
           <span class="badge ${roleBadgeClass(player.role)}">${roleLabel(player.role)}</span>
+          ${renderGoalBadgesHtml(player.goalInfo)}
+        </div>
+        <div style="max-width:340px; margin-top:0.55rem;">
+          <div class="goal-progress-head" style="margin-bottom:0.25rem;">
+            <span class="card-muted">${
+              player.goalInfo.nextGoalNumber === null
+                ? "Todas as 3 metas gerais batidas!"
+                : `Progresso rumo à Meta ${player.goalInfo.nextGoalNumber} (${formatPointsK(
+                    player.goalInfo.nextGoalTargetK
+                  )})`
+            }</span>
+            <strong class="mono">${player.goalInfo.progressPct}%</strong>
+          </div>
+          <div class="progress-track">
+            <div class="progress-fill" style="width:${player.goalInfo.progressPct}%;"></div>
+          </div>
         </div>
         <div style="display:flex; flex-wrap:wrap; gap:0.35rem; margin-top:0.5rem;">
           ${milestones

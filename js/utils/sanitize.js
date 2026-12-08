@@ -89,6 +89,65 @@ export function formatPointsK(pointsK) {
 }
 
 /**
+ * Avalia o progresso geral do jogador frente às 3 metas configuradas pelo Admin
+ * (Meta 1, Meta 2 e Meta 3 — metas gerais, não por fase).
+ * @param {number} pointsK
+ * @param {{ goal_1_k?: number, goal_2_k?: number, goal_3_k?: number }} settings
+ */
+export function evaluatePlayerGoals(pointsK, settings = {}) {
+  const pts = Math.max(0, Number(pointsK) || 0);
+  const g1 = Math.max(1, Number(settings.goal_1_k) || 100);
+  const g2 = Math.max(g1 + 1, Number(settings.goal_2_k) || 180);
+  const g3 = Math.max(g2 + 1, Number(settings.goal_3_k) || 250);
+
+  const hit1 = pts >= g1;
+  const hit2 = pts >= g2;
+  const hit3 = pts >= g3;
+  const achieved = [];
+  if (hit1) achieved.push(1);
+  if (hit2) achieved.push(2);
+  if (hit3) achieved.push(3);
+
+  const nextGoalNumber = !hit1 ? 1 : !hit2 ? 2 : !hit3 ? 3 : null;
+  const nextGoalTargetK = nextGoalNumber === 1 ? g1 : nextGoalNumber === 2 ? g2 : g3;
+  const progressPct =
+    nextGoalNumber === null
+      ? 100
+      : Math.min(99, Math.round((pts / Math.max(0.1, nextGoalTargetK)) * 100));
+
+  return {
+    pointsK: pts,
+    goals: [g1, g2, g3],
+    hit1,
+    hit2,
+    hit3,
+    achieved,
+    achievedCount: achieved.length,
+    nextGoalNumber,
+    nextGoalTargetK,
+    progressPct,
+    progressLabel:
+      nextGoalNumber === null
+        ? "100% · Todas batidas"
+        : `${progressPct}% da Meta ${nextGoalNumber}`,
+  };
+}
+
+/**
+ * Gera os selos de cada meta batida para exibir ao lado do nome do jogador.
+ * @param {{ achieved: number[] }} goalInfo
+ * @returns {string}
+ */
+export function renderGoalBadgesHtml(goalInfo) {
+  if (!goalInfo || !Array.isArray(goalInfo.achieved) || goalInfo.achieved.length === 0) {
+    return "";
+  }
+  return `<span class="goal-badges" aria-label="Metas alcançadas">${goalInfo.achieved
+    .map((n) => `<span class="badge badge-goal-${n}">Meta ${n} ✓</span>`)
+    .join("")}</span>`;
+}
+
+/**
  * Valida regras oficiais de deck do Plants on Fire:
  * - Exatamente 3 cartas de custo 3, 3 de custo 5 e 3 de custo 8 (9 únicas)
  * - Nunca permitir carta base + variante (I/II/III) juntas no mesmo deck
