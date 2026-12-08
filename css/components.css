@@ -274,22 +274,33 @@
   border-top: 3px solid var(--rarity-l);
 }
 
+.card-art-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+}
+
 .card-art-frame {
   position: relative;
   width: 100%;
   aspect-ratio: 1 / 1;
+  padding: 0.55rem;
   border-radius: var(--radius-sm);
   background: var(--bg-elevated);
   border: 1px solid var(--border-subtle);
   overflow: hidden;
-  display: grid;
-  place-items: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .card-art-frame img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
+  max-width: 100%;
+  max-height: 100%;
+  width: auto;
+  height: auto;
+  object-fit: contain;
   display: block;
 }
 
@@ -300,18 +311,6 @@
   letter-spacing: 0.04em;
   color: var(--text-muted);
   user-select: none;
-}
-
-.card-art-cost {
-  position: absolute;
-  top: 6px;
-  left: 6px;
-}
-
-.card-art-rarity {
-  position: absolute;
-  top: 6px;
-  right: 6px;
 }
 
 .upload-preview-row {
@@ -325,33 +324,37 @@
 }
 
 .upload-preview-thumb {
-  width: 64px;
-  height: 64px;
+  width: 68px;
+  height: 68px;
+  padding: 4px;
   border-radius: 10px;
   border: 1px solid var(--border-subtle);
   background: var(--bg-input);
   overflow: hidden;
-  display: grid;
-  place-items: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   flex-shrink: 0;
 }
 
 .upload-preview-thumb img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
   display: block;
 }
 
 .tile-thumb {
-  width: 40px;
-  height: 40px;
+  width: 44px;
+  height: 44px;
+  padding: 3px;
   border-radius: 8px;
   overflow: hidden;
   background: var(--bg-surface);
   border: 1px solid var(--border-subtle);
-  display: grid;
-  place-items: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   margin-top: 0.3rem;
   font-family: var(--font-display);
   font-size: 0.78rem;
@@ -360,21 +363,23 @@
 }
 
 .tile-thumb img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
   display: block;
 }
 
 .slot-thumb {
-  width: 30px;
-  height: 30px;
+  width: 34px;
+  height: 34px;
+  padding: 2px;
   border-radius: 6px;
   overflow: hidden;
   background: var(--bg-surface);
   border: 1px solid var(--border-subtle);
-  display: grid;
-  place-items: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   font-family: var(--font-display);
   font-size: 0.68rem;
   font-weight: 800;
@@ -382,9 +387,9 @@
 }
 
 .slot-thumb img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
   display: block;
 }
 

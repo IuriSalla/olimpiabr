@@ -85,7 +85,7 @@ export function fileToBase64Thumbnail(file, { maxSize = 160, quality = 0.82 } = 
 
         let dataUrl = canvas.toDataURL("image/webp", quality);
         if (!dataUrl.startsWith("data:image/webp")) {
-          dataUrl = canvas.toDataURL("image/jpeg", quality);
+          dataUrl = canvas.toDataURL("image/png");
         }
         resolve(dataUrl);
       };

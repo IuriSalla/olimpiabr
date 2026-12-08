@@ -129,19 +129,11 @@ export async function renderCardsPage(container, { currentUser, refreshApp }) {
             </div>
           </div>
 
-          <div class="form-grid cols-2">
-            <div class="field">
-              <label for="cc-name-pt">Nome da carta *</label>
-              <input id="cc-name-pt" name="name_pt" class="input" required value="${escapeHtml(
-                card?.name_pt || ""
-              )}" placeholder="Ex.: Sábio Abacate" />
-            </div>
-            <div class="field">
-              <label for="cc-name-orig">Nome original (opcional)</label>
-              <input id="cc-name-orig" name="name" class="input" value="${escapeHtml(
-                card?.name || ""
-              )}" placeholder="Ex.: Guaca Sage" />
-            </div>
+          <div class="field">
+            <label for="cc-name-pt">Nome da carta *</label>
+            <input id="cc-name-pt" name="name_pt" class="input" required value="${escapeHtml(
+              card?.name_pt || ""
+            )}" placeholder="Ex.: Abacademico" />
           </div>
 
           <div class="form-grid cols-3">
@@ -260,7 +252,7 @@ export async function renderCardsPage(container, { currentUser, refreshApp }) {
             await repository.upsertCard({
               id: card?.id,
               name_pt: f.name_pt.value,
-              name: f.name.value || f.name_pt.value,
+              name: card?.name || f.name_pt.value,
               cost: Number(f.cost.value),
               rarity: f.rarity.value,
               variant: f.variant.value || null,
@@ -325,15 +317,9 @@ export async function renderCardsPage(container, { currentUser, refreshApp }) {
 
           <details>
             <summary style="cursor:pointer; font-size:0.82rem; color:var(--text-secondary);">
-              + Nome original, descrição ou URL (opcional)
+              + Descrição ou URL (opcional)
             </summary>
             <div class="form-grid" style="margin-top:0.65rem;">
-              <div class="field">
-                <label for="cap-name-orig">Nome original</label>
-                <input id="cap-name-orig" name="name" class="input" value="${escapeHtml(
-                  captain?.name || ""
-                )}" />
-              </div>
               <div class="field">
                 <label for="cap-ability">Descrição / habilidade</label>
                 <textarea id="cap-ability" name="ability_text" class="textarea" style="min-height:56px;">${escapeHtml(
@@ -367,7 +353,7 @@ export async function renderCardsPage(container, { currentUser, refreshApp }) {
             await repository.upsertCaptain({
               id: captain?.id,
               name_pt: f.name_pt.value,
-              name: f.name?.value || f.name_pt.value,
+              name: captain?.name || f.name_pt.value,
               rarity: f.rarity.value,
               ability_text: f.ability_text?.value || "",
               image_url: getImageData(),
@@ -441,6 +427,12 @@ export async function renderCardsPage(container, { currentUser, refreshApp }) {
               <article class="catalog-card rarity-${escapeHtml(cap.rarity)}" title="${escapeHtml(
                 cap.ability_text || titlePt
               )}">
+                <div class="card-art-top" style="justify-content:flex-end;">
+                  <span class="badge badge-rarity-${escapeHtml(cap.rarity)}">
+                    ${rarityLabel(cap.rarity)}
+                  </span>
+                </div>
+
                 <div class="card-art-frame">
                   ${
                     safeImg
@@ -449,9 +441,6 @@ export async function renderCardsPage(container, { currentUser, refreshApp }) {
                           cardInitials(titlePt)
                         )}</span>`
                   }
-                  <span class="badge badge-rarity-${escapeHtml(cap.rarity)} card-art-rarity">
-                    ${rarityLabel(cap.rarity)}
-                  </span>
                 </div>
 
                 <strong style="font-size:0.9rem; text-align:center; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">
@@ -513,6 +502,15 @@ export async function renderCardsPage(container, { currentUser, refreshApp }) {
             <article class="catalog-card rarity-${escapeHtml(c.rarity)}" title="${escapeHtml(
               c.ability_text || titlePt
             )}">
+              <div class="card-art-top">
+                <span class="cost-pill cost-${c.cost}" title="Custo ${c.cost}">
+                  ${c.cost}
+                </span>
+                <span class="badge badge-rarity-${escapeHtml(c.rarity)}">
+                  ${rarityLabel(c.rarity)}
+                </span>
+              </div>
+
               <div class="card-art-frame">
                 ${
                   safeImg
@@ -521,12 +519,6 @@ export async function renderCardsPage(container, { currentUser, refreshApp }) {
                         cardInitials(titlePt)
                       )}</span>`
                 }
-                <span class="cost-pill cost-${c.cost} card-art-cost" title="Custo ${c.cost}">
-                  ${c.cost}
-                </span>
-                <span class="badge badge-rarity-${escapeHtml(c.rarity)} card-art-rarity">
-                  ${rarityLabel(c.rarity)}
-                </span>
               </div>
 
               <strong style="font-size:0.88rem; text-align:center; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">
