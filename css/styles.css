@@ -105,9 +105,9 @@ textarea {
   position: sticky;
   top: 0;
   z-index: 50;
-  background: var(--bg-header);
-  backdrop-filter: blur(12px);
+  background: var(--bg-surface);
   border-bottom: 1px solid var(--border-subtle);
+  contain: layout style;
 }
 
 .header-inner {
@@ -343,12 +343,12 @@ textarea {
   right: 0;
   z-index: 60;
   height: var(--mobile-nav-height);
-  background: var(--bg-header);
-  backdrop-filter: blur(14px);
+  background: var(--bg-surface);
   border-top: 1px solid var(--border-subtle);
   display: grid;
   grid-template-columns: repeat(6, 1fr);
   padding: 0.2rem 0.15rem env(safe-area-inset-bottom);
+  contain: layout style;
 }
 
 .mobile-nav-item {

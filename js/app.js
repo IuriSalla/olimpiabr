@@ -4,7 +4,7 @@
  */
 
 import { repository } from "./data/repository.js";
-import { renderNavigation } from "./components/navbar.js";
+import { renderNavigation, setActiveNavRoute } from "./components/navbar.js";
 import { showToast } from "./components/toast.js";
 import { isAdmin } from "./utils/permissions.js";
 import { renderLoginPage } from "./pages/login.js";
@@ -66,6 +66,10 @@ async function renderApp() {
   const mainEl = document.getElementById("main-content");
   if (!mainEl) return;
 
+  // Destaca imediatamente a aba clicada no header (0ms, antes de qualquer await)
+  let route = parseRoute();
+  setActiveNavRoute(route.navKey);
+
   try {
     const [players, sessionPlayerId, pendingEntries] = await Promise.all([
       repository.getPlayers(),
@@ -76,8 +80,6 @@ async function renderApp() {
     const currentUser = sessionPlayerId
       ? players.find((p) => p.id === sessionPlayerId) || null
       : null;
-
-    let route = parseRoute();
 
     // Se não há sessão ativa, exibe a tela de Login [Jogador | Admin]
     if (!currentUser && route.page !== "login") {

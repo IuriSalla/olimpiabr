@@ -1,6 +1,8 @@
 /**
- * Cabeçalho limpo + alternador Modo Claro/Escuro + navegação adaptada ao papel
- * (Jogador vê apenas o essencial; Admin vê todas as abas) + botão Sair.
+ * Cabeçalho de alta fluidez (zero recriação de DOM ao navegar entre abas):
+ * - Só reconstroi o HTML do #app-header quando muda login/logout ou tema.
+ * - Em trocas de rota, apenas alterna a classe `.is-active` instantaneamente (0ms),
+ *   sem recarregar a miniatura do clã nem causar flicker no banner.
  */
 
 import { escapeHtml } from "../utils/sanitize.js";
@@ -14,13 +16,14 @@ const PLAYER_NAV_ITEMS = [
   { route: "players", label: "Ranking", iconName: "users" },
 ];
 
-// Administrador acessa exclusivamente ferramentas de gestão do painel
 const ADMIN_NAV_ITEMS = [
   { route: "admin", label: "Admin", iconName: "shield", isAdminTab: true },
   { route: "cards", label: "Catálogo", iconName: "grid" },
   { route: "players", label: "Ranking", iconName: "users" },
   { route: "home", label: "Início", iconName: "home" },
 ];
+
+let lastStructKey = null;
 
 export function getCurrentTheme() {
   return document.documentElement.getAttribute("data-theme") === "light" ? "light" : "dark";
@@ -39,6 +42,29 @@ export function toggleTheme() {
   return next;
 }
 
+/**
+ * Atualiza instantaneamente (síncrono, 0ms) qual aba está ativa no header e na barra mobile,
+ * sem tocar no DOM estrutural nem recarregar a imagem do escudo.
+ */
+export function setActiveNavRoute(activeRoute) {
+  document.querySelectorAll("[data-nav-route]").forEach((el) => {
+    const isActive = el.dataset.navRoute === activeRoute;
+    el.classList.toggle("is-active", isActive);
+    el.setAttribute("aria-current", isActive ? "page" : "false");
+  });
+}
+
+function updatePendingBadges(pendingCount) {
+  document.querySelectorAll("[data-pending-badge]").forEach((badge) => {
+    if (pendingCount > 0) {
+      badge.textContent = String(pendingCount);
+      badge.hidden = false;
+    } else {
+      badge.hidden = true;
+    }
+  });
+}
+
 export function renderNavigation({
   activeRoute,
   currentUser,
@@ -53,19 +79,31 @@ export function renderNavigation({
   const theme = getCurrentTheme();
   const loggedIn = Boolean(currentUser);
   const userIsAdmin = isAdmin(currentUser);
+  const structKey = `${loggedIn}|${userIsAdmin}|${currentUser?.id || ""}|${currentUser?.nickname || ""}|${theme}`;
+
+  // Se a estrutura do header não mudou (mesmo usuário e tema), apenas atualiza aba ativa e badge!
+  if (lastStructKey === structKey) {
+    setActiveNavRoute(activeRoute);
+    updatePendingBadges(pendingCount);
+    return;
+  }
+
+  lastStructKey = structKey;
   const items = userIsAdmin ? ADMIN_NAV_ITEMS : PLAYER_NAV_ITEMS;
 
   const desktopLinksHtml = loggedIn
     ? items
         .map((item) => {
           const isActive = activeRoute === item.route;
-          const badge =
-            item.isAdminTab && pendingCount > 0
-              ? `<span class="nav-badge" aria-label="${pendingCount} pendentes">${pendingCount}</span>`
-              : "";
+          const badge = item.isAdminTab
+            ? `<span class="nav-badge" data-pending-badge ${
+                pendingCount > 0 ? "" : "hidden"
+              } aria-label="${pendingCount} pendentes">${pendingCount}</span>`
+            : "";
           return `
             <a
               href="#/${item.route}"
+              data-nav-route="${item.route}"
               class="nav-link ${item.isAdminTab ? "nav-admin" : ""} ${isActive ? "is-active" : ""}"
               aria-current="${isActive ? "page" : "false"}"
             >
@@ -86,9 +124,9 @@ export function renderNavigation({
 
   headerEl.innerHTML = `
     <div class="header-inner">
-      <a href="${loggedIn ? (userIsAdmin ? "#/home" : "#/player") : "#/login"}" class="brand-link" aria-label="Olímpia BR">
+      <a href="${loggedIn ? (userIsAdmin ? "#/admin" : "#/player") : "#/login"}" class="brand-link" aria-label="Olímpia BR">
         <span class="brand-emblem">
-          <img src="./assets/clan-emblem.jpg" alt="Escudo Olímpia BR" />
+          <img src="./assets/clan-emblem.jpg" alt="Escudo Olímpia BR" decoding="async" />
         </span>
         <span>
           <span class="brand-title">Olímpia BR</span>
@@ -148,13 +186,15 @@ export function renderNavigation({
     mobileNavEl.innerHTML = items
       .map((item) => {
         const isActive = activeRoute === item.route;
-        const dot =
-          item.isAdminTab && pendingCount > 0
-            ? `<span class="mobile-nav-dot" aria-label="${pendingCount} pendentes">${pendingCount}</span>`
-            : "";
+        const dot = item.isAdminTab
+          ? `<span class="mobile-nav-dot" data-pending-badge ${
+              pendingCount > 0 ? "" : "hidden"
+            } aria-label="${pendingCount} pendentes">${pendingCount}</span>`
+          : "";
         return `
           <a
             href="#/${item.route}"
+            data-nav-route="${item.route}"
             class="mobile-nav-item ${item.isAdminTab ? "nav-admin" : ""} ${
           isActive ? "is-active" : ""
         }"
