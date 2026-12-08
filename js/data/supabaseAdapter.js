@@ -50,6 +50,29 @@ export const supabaseAdapter = {
     return notConfigured("logoutSession");
   },
 
+  async verifyAdminPassword(_password) {
+    /*
+    // Valida a senha diretamente no Postgres via RPC SECURITY DEFINER (sem expor o hash):
+    const { data, error } = await supabase.rpc("verify_admin_password", {
+      input_password: password,
+    });
+    if (error) throw error;
+    return Boolean(data);
+    */
+    return notConfigured("verifyAdminPassword");
+  },
+
+  async updateAdminPassword(_newPassword) {
+    /*
+    const { error } = await supabase.rpc("set_admin_password", {
+      new_password: newPassword,
+    });
+    if (error) throw error;
+    return true;
+    */
+    return notConfigured("updateAdminPassword");
+  },
+
   // ---------------- CLUB SETTINGS ----------------
   async getClubSettings() {
     /*

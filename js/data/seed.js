@@ -33,12 +33,10 @@ export function createSeedData() {
     return `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}`;
   };
 
-  // Lista enxuta: 3 admins base com acesso igual + 1 jogador base para testes
+  // Lista enxuta: 1 admin base + 1 jogador de teste
   const players = [
     { id: "pl_01", nickname: "IuriSalla", role: "lider", trophies: 2000, account_power_pct: 400, active: true, created_at: isoOffsetDays(cycleStart, -30) },
-    { id: "pl_02", nickname: "Admin_02", role: "lider", trophies: 1800, account_power_pct: 380, active: true, created_at: isoOffsetDays(cycleStart, -30) },
-    { id: "pl_03", nickname: "Admin_03", role: "lider", trophies: 1700, account_power_pct: 360, active: true, created_at: isoOffsetDays(cycleStart, -30) },
-    { id: "pl_04", nickname: "Jogador_01", role: "membro", trophies: 800, account_power_pct: 250, active: true, created_at: isoOffsetDays(cycleStart, -10) },
+    { id: "pl_02", nickname: "Jogador_01", role: "membro", trophies: 800, account_power_pct: 250, active: true, created_at: isoOffsetDays(cycleStart, -10) },
   ];
 
   const weekStart = isoOffsetDays(cycleStart, 0);
@@ -92,7 +90,7 @@ export function createSeedData() {
   ];
 
   return {
-    version: 4,
+    version: 5,
     club_settings: {
       club_name: "Olímpia BR",
       game: "Plants on Fire",
@@ -101,6 +99,8 @@ export function createSeedData() {
       attempts_per_boss: 3,
       default_min_week_points_k: 150,
       ranking_rule_note: "Soma da melhor pontuação aprovada de cada membro nos 3 chefes da semana.",
+      // Senha padrão no mock (no Supabase fica apenas hash bcrypt no banco via pgcrypto)
+      admin_password_mock: "olimpiabr-admin",
     },
     card_catalog: INITIAL_CARD_CATALOG,
     players,

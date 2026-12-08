@@ -101,7 +101,7 @@ export async function renderAdminPage(container, { currentUser, refreshApp }) {
         <div>
           <h1 class="page-title">Administração</h1>
           <p class="page-subtitle">
-            Conectado como <strong>${escapeHtml(currentUser.nickname)}</strong> · ${adminUsers.length} administradores com acesso igual.
+            Conectado como <strong>${escapeHtml(currentUser.nickname)}</strong> · Administrador do clube.
           </p>
         </div>
 
@@ -1172,7 +1172,7 @@ export async function renderAdminPage(container, { currentUser, refreshApp }) {
         <div class="card-header">
           <div>
             <h2 class="card-title">Jogadores (${players.length})</h2>
-            <p class="card-muted">${adminUsers.length} administradores com acesso igual · cadastre os membros do clube aqui.</p>
+            <p class="card-muted">Cadastre e gerencie os membros do clube aqui.</p>
           </div>
           <button type="button" class="btn btn-primary btn-sm" id="btn-new-player">${icon(
             "plus",
@@ -1356,6 +1356,25 @@ export async function renderAdminPage(container, { currentUser, refreshApp }) {
         </form>
       </div>
 
+      <div class="card">
+        <div class="card-header">
+          <h2 class="card-title">${icon("lock", 16)} Senha de Acesso Admin</h2>
+        </div>
+        <form id="admin-password-form" class="toolbar">
+          <label for="cfg-new-admin-pass" class="sr-only">Nova senha de admin</label>
+          <input
+            id="cfg-new-admin-pass"
+            name="new_password"
+            type="password"
+            minlength="4"
+            required
+            class="input"
+            placeholder="Digite a nova senha de admin…"
+          />
+          <button type="submit" class="btn btn-secondary btn-sm">Atualizar senha</button>
+        </form>
+      </div>
+
       <div class="grid-2">
         <div class="card">
           <div class="card-header">
@@ -1395,6 +1414,18 @@ export async function renderAdminPage(container, { currentUser, refreshApp }) {
     });
     showToast("Configurações salvas.", "success");
     await refreshApp();
+  });
+
+  mount.querySelector("#admin-password-form")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const f = e.currentTarget;
+    try {
+      await repository.updateAdminPassword(f.new_password.value);
+      f.new_password.value = "";
+      showToast("Senha de admin atualizada.", "success");
+    } catch (err) {
+      showToast(err.message || "Erro ao atualizar senha.", "error");
+    }
   });
 
   mount.querySelector("#btn-export-json")?.addEventListener("click", async () => {

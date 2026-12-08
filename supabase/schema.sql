@@ -7,6 +7,15 @@
 
 create extension if not exists "pgcrypto";
 
+-- 0. Credencial de acesso rápido do Admin (hash bcrypt protegido — sem leitura pública)
+create table if not exists public.admin_credentials (
+  id integer primary key default 1 check (id = 1),
+  password_hash text not null,
+  updated_at timestamptz not null default now()
+);
+
+alter table public.admin_credentials enable row level security;
+
 -- 1. Configurações do Clube (campos ajustáveis pela liderança)
 create table if not exists public.club_settings (
   id integer primary key default 1 check (id = 1),
@@ -162,6 +171,49 @@ as $$
       and role in ('lider', 'co_lider')
   );
 $$;
+
+-- Valida a senha do Admin no servidor sem expor o hash para o navegador
+create or replace function public.verify_admin_password(input_password text)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public, extensions
+as $$
+  select exists (
+    select 1
+    from public.admin_credentials
+    where id = 1
+      and password_hash = crypt(coalesce(input_password, ''), password_hash)
+  );
+$$;
+
+grant execute on function public.verify_admin_password(text) to anon, authenticated;
+
+-- Permite ao Admin autenticado atualizar a senha armazenada em bcrypt
+create or replace function public.set_admin_password(new_password text)
+returns void
+language plpgsql
+security definer
+set search_path = public, extensions
+as $$
+begin
+  if not public.is_club_admin() then
+    raise exception 'Acesso negado: apenas administradores podem alterar a senha.';
+  end if;
+  if length(trim(coalesce(new_password, ''))) < 4 then
+    raise exception 'A senha precisa ter pelo menos 4 caracteres.';
+  end if;
+
+  insert into public.admin_credentials (id, password_hash, updated_at)
+  values (1, crypt(trim(new_password), gen_salt('bf')), now())
+  on conflict (id) do update
+    set password_hash = excluded.password_hash,
+        updated_at = now();
+end;
+$$;
+
+grant execute on function public.set_admin_password(text) to authenticated;
 
 -- ============================================================================
 -- Row Level Security (RLS)

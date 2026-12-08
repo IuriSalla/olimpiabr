@@ -18,6 +18,8 @@ export const repository = {
   getCurrentSessionPlayerId: () => activeAdapter.getCurrentSessionPlayerId(),
   setCurrentSessionPlayerId: (id) => activeAdapter.setCurrentSessionPlayerId(id),
   logoutSession: () => activeAdapter.logoutSession(),
+  verifyAdminPassword: (password) => activeAdapter.verifyAdminPassword(password),
+  updateAdminPassword: (newPassword) => activeAdapter.updateAdminPassword(newPassword),
 
   // Configurações do Clube
   getClubSettings: () => activeAdapter.getClubSettings(),

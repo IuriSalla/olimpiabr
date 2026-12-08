@@ -1,10 +1,7 @@
 /**
  * Tela de Login limpa [Jogador | Admin].
- *
- * PONTO DE MIGRAÇÃO SUPABASE AUTH:
- * No modo mock, o usuário escolhe entrar como Jogador (selecionando ou informando
- * seu apelido) ou como um dos 3 Admins base. Em produção, substituir pelo formulário
- * de e-mail/senha ou link mágico via `supabase.auth`.
+ * - Jogador: escolhe ou informa o apelido e entra direto no painel enxuto.
+ * - Admin: 1 conta administrativa protegida por senha (validada via repository.verifyAdminPassword).
  */
 
 import { repository } from "../data/repository.js";
@@ -94,28 +91,55 @@ export async function renderLoginPage(container, { onLoggedIn }) {
             </form>
           `
               : `
-            <div style="display:flex; flex-direction:column; gap:0.65rem;">
-              <p class="card-muted" style="font-size:0.82rem; text-align:center;">
-                Selecione uma das 3 contas administrativas (acesso igual):
-              </p>
-              <div class="admin-pick-list">
-                ${activeAdmins
-                  .map(
-                    (a) => `
-                  <button type="button" class="admin-pick-btn" data-admin-login="${escapeHtml(
-                    a.id
-                  )}">
-                    <div>
-                      <strong>${escapeHtml(a.nickname)}</strong>
-                      <div class="card-muted" style="font-size:0.75rem;">Administrador · Acesso total</div>
-                    </div>
-                    ${icon("arrowRight", 16)}
-                  </button>
-                `
-                  )
-                  .join("")}
+            <form id="admin-login-form" class="form-grid">
+              ${
+                activeAdmins.length > 1
+                  ? `
+                <div class="field">
+                  <label for="login-admin-select">Conta administrativa</label>
+                  <select id="login-admin-select" name="admin_id" class="select">
+                    ${activeAdmins
+                      .map(
+                        (a) =>
+                          `<option value="${escapeHtml(a.id)}">${escapeHtml(a.nickname)}</option>`
+                      )
+                      .join("")}
+                  </select>
+                </div>
+              `
+                  : activeAdmins.length === 1
+                  ? `
+                <input type="hidden" name="admin_id" value="${escapeHtml(activeAdmins[0].id)}" />
+                <div class="rank-item" style="justify-content:flex-start; gap:0.6rem;">
+                  ${icon("shield", 16)}
+                  <div>
+                    <strong>${escapeHtml(activeAdmins[0].nickname)}</strong>
+                    <div class="card-muted" style="font-size:0.74rem;">Administrador do clube</div>
+                  </div>
+                </div>
+              `
+                  : `<div class="alert alert-danger">Nenhum administrador ativo cadastrado.</div>`
+              }
+
+              <div class="field">
+                <label for="login-admin-password">Senha de Admin</label>
+                <input
+                  id="login-admin-password"
+                  name="password"
+                  type="password"
+                  required
+                  autocomplete="current-password"
+                  class="input"
+                  placeholder="Digite a senha de admin…"
+                />
               </div>
-            </div>
+
+              <button type="submit" class="btn btn-primary" style="width:100%;" ${
+                activeAdmins.length === 0 ? "disabled" : ""
+              }>
+                Entrar como Admin
+              </button>
+            </form>
           `
           }
         </div>
@@ -174,12 +198,28 @@ export async function renderLoginPage(container, { onLoggedIn }) {
       }
     });
 
-    container.querySelectorAll("[data-admin-login]").forEach((btn) => {
-      btn.addEventListener("click", async () => {
-        await repository.setCurrentSessionPlayerId(btn.dataset.adminLogin);
+    container.querySelector("#admin-login-form")?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const f = e.currentTarget;
+      const adminId = f.admin_id?.value;
+      const password = f.password?.value || "";
+
+      if (!adminId) return;
+
+      try {
+        const ok = await repository.verifyAdminPassword(password);
+        if (!ok) {
+          showToast("Senha de administrador incorreta.", "error");
+          f.password.value = "";
+          f.password.focus();
+          return;
+        }
+        await repository.setCurrentSessionPlayerId(adminId);
         showToast("Sessão administrativa iniciada.", "success", 2200);
         await onLoggedIn("admin");
-      });
+      } catch (err) {
+        showToast(err.message || "Erro ao validar senha.", "error");
+      }
     });
   }
 

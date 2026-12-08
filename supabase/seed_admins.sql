@@ -1,18 +1,25 @@
 -- ============================================================================
--- Olímpia BR — Seed dos 3 Usuários Base do Painel Admin (Mesmo Nível de Acesso)
+-- Olímpia BR — Seed do Admin único + Senha de Admin (hash bcrypt no banco)
 -- ============================================================================
--- Execute após aplicar `supabase/schema.sql`.
+-- Mantém 1 administrador base (IuriSalla) e grava a senha inicial
+-- 'olimpiabr-admin' protegida com hash bcrypt (pgcrypto).
+
+delete from public.players
+where nickname in ('Admin_02', 'Admin_03');
 
 insert into public.players (nickname, role, trophies, account_power_pct, active)
-values
-  ('IuriSalla', 'lider', 2480, 485, true),
-  ('Admin_02',  'lider', 2310, 460, true),
-  ('Admin_03',  'lider', 2190, 435, true)
+values ('IuriSalla', 'lider', 2000, 400, true)
 on conflict (nickname) do update
-  set role   = excluded.role,
+  set role   = 'lider',
       active = true;
 
--- Depois que cada admin criar conta em Authentication -> Users, vincule o auth_user_id:
--- update public.players
--- set auth_user_id = (select id from auth.users where email = 'admin1@exemplo.com')
--- where nickname = 'IuriSalla';
+insert into public.admin_credentials (id, password_hash, updated_at)
+values (1, extensions.crypt('olimpiabr-admin', extensions.gen_salt('bf')), now())
+on conflict (id) do update
+  set password_hash = excluded.password_hash,
+      updated_at    = now();
+
+-- Para alterar a senha depois pelo SQL Editor:
+-- update public.admin_credentials
+-- set password_hash = extensions.crypt('sua-nova-senha', extensions.gen_salt('bf')), updated_at = now()
+-- where id = 1;

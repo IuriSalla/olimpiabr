@@ -5,8 +5,8 @@
 import { createSeedData } from "./seed.js";
 import { generateId, parsePointsK, validateDeckCards } from "../utils/sanitize.js";
 
-const STORAGE_KEY = "olimpiabr_pof_v4";
-const SESSION_KEY = "olimpiabr_pof_session_v4";
+const STORAGE_KEY = "olimpiabr_pof_v5";
+const SESSION_KEY = "olimpiabr_pof_session_v5";
 
 function deepClone(obj) {
   return JSON.parse(JSON.stringify(obj));
@@ -59,6 +59,23 @@ export const mockAdapter = {
 
   async logoutSession() {
     localStorage.removeItem(SESSION_KEY);
+    return true;
+  },
+
+  async verifyAdminPassword(password) {
+    const db = loadDb();
+    const expected = db.club_settings?.admin_password_mock || "olimpiabr-admin";
+    return String(password || "") === String(expected);
+  },
+
+  async updateAdminPassword(newPassword) {
+    const cleaned = String(newPassword || "").trim();
+    if (cleaned.length < 4) {
+      throw new Error("A senha de admin precisa ter pelo menos 4 caracteres.");
+    }
+    const db = loadDb();
+    db.club_settings.admin_password_mock = cleaned;
+    saveDb(db);
     return true;
   },
 
