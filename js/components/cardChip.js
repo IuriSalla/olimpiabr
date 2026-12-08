@@ -1,35 +1,34 @@
 /**
  * Componentes reutilizáveis de cartas em Português (BR):
- * - renderCardChip: chip individual com custo (3/5/8), raridade (R/E/L) e nome em PT-BR.
- * - renderDeckNineRow: composição de 9 cartas agrupadas por custo (3 / 5 / 8).
+ * - Sem emojis ao lado do nome: exibe a imagem da carta (Base64/URL) quando disponível,
+ *   custo (3/5/8), nome e borda/cor por raridade.
  */
 
 import {
-  cardRoleEmoji,
   escapeHtml,
   rarityLabel,
-  sanitizeUrl,
+  sanitizeImageSrc,
 } from "../utils/sanitize.js";
 
 export function renderCardChip(card, { showCost = false } = {}) {
   if (!card) {
     return `<span class="card-chip">Carta removida</span>`;
   }
-  const safeImg = sanitizeUrl(card.image_url);
-  const emblem = safeImg
-    ? `<img src="${escapeHtml(safeImg)}" alt="" width="18" height="18" style="border-radius:4px; object-fit:cover;" />`
-    : `<span class="card-chip-icon" aria-hidden="true">${cardRoleEmoji(card.tags)}</span>`;
+  const safeImg = sanitizeImageSrc(card.image_url);
+  const thumb = safeImg
+    ? `<img src="${escapeHtml(safeImg)}" alt="" width="20" height="20" style="border-radius:4px; object-fit:cover; flex-shrink:0;" />`
+    : "";
 
   const displayName = card.name_pt || card.name;
   const variantTag = card.variant ? ` ${escapeHtml(card.variant)}` : "";
-  const titleText = `${displayName} (${rarityLabel(card.rarity)} · Custo ${card.cost}) — ${
-    card.ability_text
-  }`;
+  const titleText = card.ability_text
+    ? `${displayName} (${rarityLabel(card.rarity)} · Custo ${card.cost}) — ${card.ability_text}`
+    : `${displayName} (${rarityLabel(card.rarity)} · Custo ${card.cost})`;
 
   return `
     <span class="card-chip rarity-${escapeHtml(card.rarity)}" title="${escapeHtml(titleText)}">
       ${showCost ? `<span class="cost-pill cost-${card.cost}">${card.cost}</span>` : ""}
-      ${emblem}
+      ${thumb}
       <span class="card-chip-name">${escapeHtml(displayName)}${variantTag}</span>
     </span>
   `;

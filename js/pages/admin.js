@@ -8,7 +8,7 @@ import { repository } from "../data/repository.js";
 import { isAdmin } from "../utils/permissions.js";
 import {
   bossMeta,
-  cardRoleEmoji,
+  cardInitials,
   csvEscape,
   difficultyBadgeClass,
   difficultyLabel,
@@ -22,6 +22,7 @@ import {
   parsePointsK,
   roleBadgeClass,
   roleLabel,
+  sanitizeImageSrc,
   sanitizeUrl,
   scoreStatusBadgeClass,
   scoreStatusLabel,
@@ -539,17 +540,23 @@ export async function renderAdminPage(container, { currentUser, refreshApp }) {
                     if (!card) {
                       return `<div class="deck-slot-tile"><span>+${cost}</span></div>`;
                     }
+                    const label = card.name_pt || card.name;
+                    const safeImg = sanitizeImageSrc(card.image_url);
                     return `
                       <button
                         type="button"
                         class="deck-slot-tile is-filled rarity-${escapeHtml(card.rarity)}"
                         data-remove-slot="${cost}:${escapeHtml(card.id)}"
-                        title="Remover ${escapeHtml(card.name_pt || card.name)}"
+                        title="Remover ${escapeHtml(label)}"
                       >
-                        <span style="font-size:1.05rem;">${cardRoleEmoji(card.tags)}</span>
-                        <span class="game-card-tile-name">${escapeHtml(
-                          card.name_pt || card.name
-                        )}</span>
+                        <span class="slot-thumb">
+                          ${
+                            safeImg
+                              ? `<img src="${escapeHtml(safeImg)}" alt="" />`
+                              : escapeHtml(cardInitials(label))
+                          }
+                        </span>
+                        <span class="game-card-tile-name">${escapeHtml(label)}</span>
                       </button>
                     `;
                   })
@@ -598,6 +605,7 @@ export async function renderAdminPage(container, { currentUser, refreshApp }) {
                     .map((c) => {
                       const isPicked = picked[pickerCost].includes(c.id);
                       const label = c.name_pt || c.name;
+                      const safeImg = sanitizeImageSrc(c.image_url);
                       return `
                       <button
                         type="button"
@@ -605,13 +613,17 @@ export async function renderAdminPage(container, { currentUser, refreshApp }) {
                         isPicked ? "is-picked" : ""
                       }"
                         data-toggle-card="${escapeHtml(c.id)}"
-                        title="${escapeHtml(label)} — ${escapeHtml(c.ability_text)}"
+                        title="${escapeHtml(c.ability_text || label)}"
                       >
                         <span class="game-card-tile-cost cost-${c.cost}">${c.cost}</span>
                         ${isPicked ? `<span class="game-card-tile-check">✓</span>` : ""}
-                        <span class="game-card-tile-emoji" aria-hidden="true">${cardRoleEmoji(
-                          c.tags
-                        )}</span>
+                        <span class="tile-thumb">
+                          ${
+                            safeImg
+                              ? `<img src="${escapeHtml(safeImg)}" alt="" />`
+                              : escapeHtml(cardInitials(label))
+                          }
+                        </span>
                         <span class="game-card-tile-name">${escapeHtml(label)}</span>
                       </button>
                     `;

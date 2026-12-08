@@ -33,6 +33,83 @@ export function sanitizeUrl(rawUrl) {
   }
 }
 
+/**
+ * Valida fonte de imagem de carta/capitão aceitando:
+ * - Data URI Base64 raster seguro (png, jpeg, jpg, webp, gif — bloqueia svg para evitar XSS)
+ * - URL http:// ou https://
+ * @param {string | null | undefined} raw
+ * @returns {string | null}
+ */
+export function sanitizeImageSrc(raw) {
+  if (!raw || typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (/^data:image\/(png|jpeg|jpg|webp|gif);base64,[a-z0-9+/=\s]+$/i.test(trimmed)) {
+    return trimmed;
+  }
+  return sanitizeUrl(trimmed);
+}
+
+/**
+ * Converte um arquivo de imagem enviado pelo usuário em uma miniatura Base64
+ * compacta (padrão 160x160 em WebP/JPEG) ideal para salvar direto no banco.
+ * @param {File} file
+ * @param {{ maxSize?: number, quality?: number }} [opts]
+ * @returns {Promise<string>}
+ */
+export function fileToBase64Thumbnail(file, { maxSize = 160, quality = 0.82 } = {}) {
+  return new Promise((resolve, reject) => {
+    if (!file || !file.type || !file.type.startsWith("image/")) {
+      reject(new Error("Selecione um arquivo de imagem válido (PNG, JPG ou WebP)."));
+      return;
+    }
+    if (file.type === "image/svg+xml") {
+      reject(new Error("Por segurança, use PNG, JPG ou WebP (SVG não permitido)."));
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("Não foi possível ler o arquivo de imagem."));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error("Imagem corrompida ou formato não suportado."));
+      img.onload = () => {
+        const scale = Math.min(1, maxSize / Math.max(img.width || 1, img.height || 1));
+        const w = Math.max(1, Math.round(img.width * scale));
+        const h = Math.max(1, Math.round(img.height * scale));
+        const canvas = document.createElement("canvas");
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext("2d");
+        ctx.drawImage(img, 0, 0, w, h);
+
+        let dataUrl = canvas.toDataURL("image/webp", quality);
+        if (!dataUrl.startsWith("data:image/webp")) {
+          dataUrl = canvas.toDataURL("image/jpeg", quality);
+        }
+        resolve(dataUrl);
+      };
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+/**
+ * Gera iniciais curtas (2 letras) para placeholder limpo quando a carta ainda não tem imagem.
+ * @param {string} name
+ * @returns {string}
+ */
+export function cardInitials(name) {
+  const parts = String(name || "")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (parts.length === 0) return "?";
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return (parts[0][0] + parts[1][0]).toUpperCase();
+}
+
 export function formatNumber(value) {
   const num = Number(value) || 0;
   return new Intl.NumberFormat("pt-BR").format(Math.round(num));

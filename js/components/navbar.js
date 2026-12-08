@@ -14,11 +14,10 @@ const PLAYER_NAV_ITEMS = [
   { route: "players", label: "Ranking", iconName: "users" },
 ];
 
-// Administrador acessa exclusivamente ferramentas de gestão do painel (sem misturar métricas pessoais)
+// Administrador acessa exclusivamente ferramentas de gestão do painel
 const ADMIN_NAV_ITEMS = [
   { route: "admin", label: "Admin", iconName: "shield", isAdminTab: true },
   { route: "cards", label: "Catálogo", iconName: "grid" },
-  { route: "race", label: "Corrida", iconName: "layers" },
   { route: "players", label: "Ranking", iconName: "users" },
   { route: "home", label: "Início", iconName: "home" },
 ];

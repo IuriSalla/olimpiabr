@@ -89,7 +89,7 @@ export async function renderRacePage(container, { currentUser, params, refreshAp
       ? bossVotes.find((v) => v.player_id === currentUser.id)
       : null;
 
-    const userCanVote = canVoteInWeek(currentUser, week);
+    const userCanVote = !userIsAdmin && canVoteInWeek(currentUser, week);
     const activeMeta = activeBoss ? bossMeta(activeBoss.boss_key) : null;
 
     container.innerHTML = `
@@ -167,7 +167,11 @@ export async function renderRacePage(container, { currentUser, params, refreshAp
                 activeMeta.name
               )} — ${escapeHtml(activeBoss.modifier_name)}</h2>
               </div>
-              <a href="#/player" class="btn btn-primary btn-sm">Enviar pontuação</a>
+              ${
+                userIsAdmin
+                  ? `<a href="#/admin" class="btn btn-secondary btn-sm">Gerenciar no Admin</a>`
+                  : `<a href="#/player" class="btn btn-primary btn-sm">Enviar pontuação</a>`
+              }
             </div>
 
             <div class="modifier-box" style="margin-bottom:0.8rem;">

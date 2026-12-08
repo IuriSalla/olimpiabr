@@ -159,7 +159,11 @@ export async function renderHomePage(container, { currentUser }) {
       <div>
         <div class="card-header" style="margin-bottom:0.7rem;">
           <h2 class="card-title">Chefes da Semana</h2>
-          <a href="#/race" class="btn btn-ghost btn-sm">Abrir Corrida ${icon("arrowRight", 14)}</a>
+          ${
+            userIsAdmin
+              ? `<a href="#/admin" class="btn btn-ghost btn-sm">Gerenciar no Admin ${icon("arrowRight", 14)}</a>`
+              : `<a href="#/race" class="btn btn-ghost btn-sm">Abrir Corrida ${icon("arrowRight", 14)}</a>`
+          }
         </div>
         <div class="grid-3">
           ${currentWeekBosses
@@ -184,9 +188,13 @@ export async function renderHomePage(container, { currentUser }) {
                       topDeck.name
                     )}${topDeck.pct ? ` (${topDeck.pct}%)` : ""}</span>
                   </div>
-                  <a href="#/race/${encodeURIComponent(
-                    boss.boss_key
-                  )}" class="btn btn-secondary btn-sm">Ver</a>
+                  ${
+                    userIsAdmin
+                      ? `<a href="#/admin" class="btn btn-secondary btn-sm">Editar</a>`
+                      : `<a href="#/race/${encodeURIComponent(
+                          boss.boss_key
+                        )}" class="btn btn-secondary btn-sm">Ver</a>`
+                  }
                 </div>
               </article>
             `;

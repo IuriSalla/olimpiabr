@@ -1,18 +1,18 @@
 /**
  * Catálogo de Cartas & Capitães (100% Português BR).
- * - Qualquer usuário consulta e filtra cartas e capitães.
- * - O Administrador consegue cadastrar novas cartas/capitães, editar existentes e remover.
+ * - Visual limpo focado em: imagem da carta, custo (3/5/8), nome e raridade (sem ícones/descrição poluindo).
+ * - Upload de imagem pelo Admin gera miniatura Base64 compacta (160x160 WebP/JPEG) e salva no banco.
  */
 
 import { repository } from "../data/repository.js";
 import { CARD_ROLES } from "../data/cardsCatalog.js";
 import { isAdmin } from "../utils/permissions.js";
 import {
-  cardRoleEmoji,
+  cardInitials,
   escapeHtml,
+  fileToBase64Thumbnail,
   rarityLabel,
-  sanitizeUrl,
-  tagLabel,
+  sanitizeImageSrc,
 } from "../utils/sanitize.js";
 import { openModal, closeModal } from "../components/modal.js";
 import { showToast } from "../components/toast.js";
@@ -37,26 +37,110 @@ export async function renderCardsPage(container, { currentUser, refreshApp }) {
     role: "all",
   };
 
+  function bindImageUploadControls(dialog, initialImageSrc, fallbackName) {
+    let currentImageData = sanitizeImageSrc(initialImageSrc) || null;
+    const previewEl = dialog.querySelector("#upload-preview-thumb");
+    const statusEl = dialog.querySelector("#upload-status-text");
+    const fileInput = dialog.querySelector("#upload-image-file");
+    const urlInput = dialog.querySelector("#upload-image-url");
+    const clearBtn = dialog.querySelector("#btn-clear-image");
+
+    function updatePreview() {
+      if (currentImageData) {
+        previewEl.innerHTML = `<img src="${escapeHtml(currentImageData)}" alt="Prévia da carta" />`;
+        const kb = Math.max(1, Math.round((currentImageData.length * 3) / 4 / 1024));
+        statusEl.textContent = currentImageData.startsWith("data:image/")
+          ? `Base64 gerado (~${kb} KB) pronto para salvar no banco.`
+          : "Imagem via URL externa.";
+        clearBtn.hidden = false;
+      } else {
+        previewEl.innerHTML = `<span class="card-art-placeholder" style="font-size:1rem;">${escapeHtml(
+          cardInitials(fallbackName || "?")
+        )}</span>`;
+        statusEl.textContent = "Nenhuma imagem enviada (PNG, JPG ou WebP).";
+        clearBtn.hidden = true;
+      }
+    }
+
+    fileInput?.addEventListener("change", async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      try {
+        statusEl.textContent = "Convertendo imagem para Base64…";
+        currentImageData = await fileToBase64Thumbnail(file, { maxSize: 160, quality: 0.82 });
+        if (urlInput) urlInput.value = "";
+        updatePreview();
+        showToast("Imagem convertida para Base64!", "success", 2000);
+      } catch (err) {
+        showToast(err.message || "Falha ao processar imagem.", "error");
+        updatePreview();
+      } finally {
+        e.target.value = "";
+      }
+    });
+
+    urlInput?.addEventListener("input", () => {
+      const val = urlInput.value.trim();
+      if (!val) return;
+      const safe = sanitizeImageSrc(val);
+      if (safe) {
+        currentImageData = safe;
+        updatePreview();
+      }
+    });
+
+    clearBtn?.addEventListener("click", () => {
+      currentImageData = null;
+      if (urlInput) urlInput.value = "";
+      updatePreview();
+    });
+
+    updatePreview();
+    return () => currentImageData;
+  }
+
   function openCardModal(card = null) {
     const baseCandidates = catalog.filter((c) => !c.variant && c.id !== card?.id);
     const currentTags = new Set(card?.tags || ["dano"]);
+    const displayName = card?.name_pt || card?.name || "";
 
     openModal({
-      title: card ? `Editar Carta — ${card.name_pt || card.name}` : "Nova Carta",
+      title: card ? `Editar Carta — ${displayName}` : "Nova Carta",
       bodyHtml: `
         <form id="card-crud-form" class="form-grid">
+          <!-- Upload de imagem -> Base64 salvo no banco -->
+          <div class="field">
+            <label for="upload-image-file">Imagem da carta (gera Base64 automático)</label>
+            <div class="upload-preview-row">
+              <div id="upload-preview-thumb" class="upload-preview-thumb"></div>
+              <div style="flex:1; min-width:0; display:flex; flex-direction:column; gap:0.4rem;">
+                <input
+                  id="upload-image-file"
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp,image/gif"
+                  class="input"
+                  style="padding:0.4rem; font-size:0.8rem;"
+                />
+                <div style="display:flex; align-items:center; justify-content:space-between; gap:0.5rem;">
+                  <span id="upload-status-text" class="field-hint"></span>
+                  <button type="button" id="btn-clear-image" class="btn btn-danger btn-sm" hidden>Remover</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
           <div class="form-grid cols-2">
             <div class="field">
-              <label for="cc-name-pt">Nome em português *</label>
+              <label for="cc-name-pt">Nome da carta *</label>
               <input id="cc-name-pt" name="name_pt" class="input" required value="${escapeHtml(
                 card?.name_pt || ""
               )}" placeholder="Ex.: Sábio Abacate" />
             </div>
             <div class="field">
-              <label for="cc-name-orig">Nome original no jogo</label>
+              <label for="cc-name-orig">Nome original (opcional)</label>
               <input id="cc-name-orig" name="name" class="input" value="${escapeHtml(
                 card?.name || ""
-              )}" placeholder="Ex.: Guaca Sage (opcional)" />
+              )}" placeholder="Ex.: Guaca Sage" />
             </div>
           </div>
 
@@ -80,7 +164,7 @@ export async function renderCardsPage(container, { currentUser, refreshApp }) {
             <div class="field">
               <label for="cc-variant">Variante</label>
               <select id="cc-variant" name="variant" class="select">
-                <option value="" ${!card?.variant ? "selected" : ""}>Carta base</option>
+                <option value="" ${!card?.variant ? "selected" : ""}>Base</option>
                 <option value="I" ${card?.variant === "I" ? "selected" : ""}>Variante I</option>
                 <option value="II" ${card?.variant === "II" ? "selected" : ""}>Variante II</option>
                 <option value="III" ${card?.variant === "III" ? "selected" : ""}>Variante III</option>
@@ -104,35 +188,42 @@ export async function renderCardsPage(container, { currentUser, refreshApp }) {
             </select>
           </div>
 
-          <div class="field">
-            <label>Papéis da carta</label>
-            <div style="display:flex; flex-wrap:wrap; gap:0.4rem;">
-              ${CARD_ROLES.map(
-                (r) => `
-                <label class="filter-pill" style="padding:0.32rem 0.6rem; font-size:0.77rem;">
-                  <input type="checkbox" name="tags" value="${escapeHtml(r.id)}" ${
-                  currentTags.has(r.id) ? "checked" : ""
-                } />
-                  <span>${r.emoji} ${escapeHtml(r.label)}</span>
-                </label>
-              `
-              ).join("")}
+          <details>
+            <summary style="cursor:pointer; font-size:0.82rem; color:var(--text-secondary);">
+              + Papéis, descrição ou URL manual (opcional)
+            </summary>
+            <div class="form-grid" style="margin-top:0.65rem;">
+              <div class="field">
+                <label>Papéis da carta</label>
+                <div style="display:flex; flex-wrap:wrap; gap:0.35rem;">
+                  ${CARD_ROLES.map(
+                    (r) => `
+                    <label class="filter-pill" style="padding:0.28rem 0.55rem; font-size:0.75rem;">
+                      <input type="checkbox" name="tags" value="${escapeHtml(r.id)}" ${
+                      currentTags.has(r.id) ? "checked" : ""
+                    } />
+                      <span>${escapeHtml(r.label)}</span>
+                    </label>
+                  `
+                  ).join("")}
+                </div>
+              </div>
+              <div class="field">
+                <label for="cc-ability">Descrição / habilidade</label>
+                <textarea id="cc-ability" name="ability_text" class="textarea" style="min-height:56px;">${escapeHtml(
+                  card?.ability_text || ""
+                )}</textarea>
+              </div>
+              <div class="field">
+                <label for="upload-image-url">Ou colar URL externa da imagem</label>
+                <input id="upload-image-url" type="url" class="input" value="${
+                  card?.image_url && !card.image_url.startsWith("data:")
+                    ? escapeHtml(card.image_url)
+                    : ""
+                }" placeholder="https://..." />
+              </div>
             </div>
-          </div>
-
-          <div class="field">
-            <label for="cc-ability">Habilidade *</label>
-            <textarea id="cc-ability" name="ability_text" class="textarea" style="min-height:68px;" required placeholder="Descreva o efeito principal da carta…">${escapeHtml(
-              card?.ability_text || ""
-            )}</textarea>
-          </div>
-
-          <div class="field">
-            <label for="cc-img">URL de miniatura/imagem (opcional)</label>
-            <input id="cc-img" name="image_url" type="url" class="input" value="${escapeHtml(
-              card?.image_url || ""
-            )}" placeholder="https://..." />
-          </div>
+          </details>
 
           <div class="modal-footer">
             <button type="button" class="btn btn-ghost" data-close-modal>Cancelar</button>
@@ -141,6 +232,8 @@ export async function renderCardsPage(container, { currentUser, refreshApp }) {
         </form>
       `,
       onMount(dialog) {
+        const getImageData = bindImageUploadControls(dialog, card?.image_url, displayName);
+
         const variantSelect = dialog.querySelector("#cc-variant");
         const baseWrap = dialog.querySelector("#cc-base-wrap");
         variantSelect?.addEventListener("change", () => {
@@ -153,12 +246,12 @@ export async function renderCardsPage(container, { currentUser, refreshApp }) {
           const selectedTags = [...f.querySelectorAll('input[name="tags"]:checked')].map(
             (el) => el.value
           );
-          const rawImg = f.image_url.value.trim();
-          let safeImg = null;
-          if (rawImg) {
-            safeImg = sanitizeUrl(rawImg);
-            if (!safeImg) {
-              showToast("URL da imagem inválida. Use http:// ou https://.", "error");
+          const urlFieldVal = dialog.querySelector("#upload-image-url")?.value.trim();
+          let finalImage = getImageData();
+          if (urlFieldVal && !finalImage) {
+            finalImage = sanitizeImageSrc(urlFieldVal);
+            if (!finalImage) {
+              showToast("URL da imagem inválida.", "error");
               return;
             }
           }
@@ -173,8 +266,8 @@ export async function renderCardsPage(container, { currentUser, refreshApp }) {
               variant: f.variant.value || null,
               base_card_id: f.variant.value ? f.base_card_id.value || null : null,
               tags: selectedTags.length ? selectedTags : ["dano"],
-              ability_text: f.ability_text.value,
-              image_url: safeImg,
+              ability_text: f.ability_text?.value || "",
+              image_url: finalImage,
             });
             closeModal();
             showToast(card ? "Carta atualizada!" : "Nova carta cadastrada!", "success");
@@ -188,47 +281,75 @@ export async function renderCardsPage(container, { currentUser, refreshApp }) {
   }
 
   function openCaptainModal(captain = null) {
+    const displayName = captain?.name_pt || captain?.name || "";
     openModal({
-      title: captain ? `Editar Capitão — ${captain.name_pt || captain.name}` : "Novo Capitão",
+      title: captain ? `Editar Capitão — ${displayName}` : "Novo Capitão",
       bodyHtml: `
         <form id="captain-crud-form" class="form-grid">
+          <div class="field">
+            <label for="upload-image-file">Imagem do capitão (gera Base64 automático)</label>
+            <div class="upload-preview-row">
+              <div id="upload-preview-thumb" class="upload-preview-thumb"></div>
+              <div style="flex:1; min-width:0; display:flex; flex-direction:column; gap:0.4rem;">
+                <input
+                  id="upload-image-file"
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp,image/gif"
+                  class="input"
+                  style="padding:0.4rem; font-size:0.8rem;"
+                />
+                <div style="display:flex; align-items:center; justify-content:space-between; gap:0.5rem;">
+                  <span id="upload-status-text" class="field-hint"></span>
+                  <button type="button" id="btn-clear-image" class="btn btn-danger btn-sm" hidden>Remover</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
           <div class="form-grid cols-2">
             <div class="field">
-              <label for="cap-name-pt">Nome em português *</label>
+              <label for="cap-name-pt">Nome do capitão *</label>
               <input id="cap-name-pt" name="name_pt" class="input" required value="${escapeHtml(
                 captain?.name_pt || ""
               )}" placeholder="Ex.: Capitão Girassol" />
             </div>
             <div class="field">
-              <label for="cap-name-orig">Nome original no jogo</label>
-              <input id="cap-name-orig" name="name" class="input" value="${escapeHtml(
-                captain?.name || ""
-              )}" placeholder="Opcional" />
+              <label for="cap-rarity">Raridade</label>
+              <select id="cap-rarity" name="rarity" class="select">
+                <option value="R" ${captain?.rarity === "R" ? "selected" : ""}>Rara</option>
+                <option value="E" ${captain?.rarity === "E" ? "selected" : ""}>Épica</option>
+                <option value="L" ${!captain || captain.rarity === "L" ? "selected" : ""}>Lendária</option>
+              </select>
             </div>
           </div>
 
-          <div class="field">
-            <label for="cap-rarity">Raridade</label>
-            <select id="cap-rarity" name="rarity" class="select">
-              <option value="R" ${captain?.rarity === "R" ? "selected" : ""}>Rara</option>
-              <option value="E" ${captain?.rarity === "E" ? "selected" : ""}>Épica</option>
-              <option value="L" ${!captain || captain.rarity === "L" ? "selected" : ""}>Lendária</option>
-            </select>
-          </div>
-
-          <div class="field">
-            <label for="cap-ability">Habilidade do Capitão *</label>
-            <textarea id="cap-ability" name="ability_text" class="textarea" required placeholder="Descreva a habilidade passiva/ativa do capitão…">${escapeHtml(
-              captain?.ability_text || ""
-            )}</textarea>
-          </div>
-
-          <div class="field">
-            <label for="cap-img">URL de miniatura/imagem (opcional)</label>
-            <input id="cap-img" name="image_url" type="url" class="input" value="${escapeHtml(
-              captain?.image_url || ""
-            )}" placeholder="https://..." />
-          </div>
+          <details>
+            <summary style="cursor:pointer; font-size:0.82rem; color:var(--text-secondary);">
+              + Nome original, descrição ou URL (opcional)
+            </summary>
+            <div class="form-grid" style="margin-top:0.65rem;">
+              <div class="field">
+                <label for="cap-name-orig">Nome original</label>
+                <input id="cap-name-orig" name="name" class="input" value="${escapeHtml(
+                  captain?.name || ""
+                )}" />
+              </div>
+              <div class="field">
+                <label for="cap-ability">Descrição / habilidade</label>
+                <textarea id="cap-ability" name="ability_text" class="textarea" style="min-height:56px;">${escapeHtml(
+                  captain?.ability_text || ""
+                )}</textarea>
+              </div>
+              <div class="field">
+                <label for="upload-image-url">Ou colar URL externa</label>
+                <input id="upload-image-url" type="url" class="input" value="${
+                  captain?.image_url && !captain.image_url.startsWith("data:")
+                    ? escapeHtml(captain.image_url)
+                    : ""
+                }" placeholder="https://..." />
+              </div>
+            </div>
+          </details>
 
           <div class="modal-footer">
             <button type="button" class="btn btn-ghost" data-close-modal>Cancelar</button>
@@ -237,27 +358,19 @@ export async function renderCardsPage(container, { currentUser, refreshApp }) {
         </form>
       `,
       onMount(dialog) {
+        const getImageData = bindImageUploadControls(dialog, captain?.image_url, displayName);
+
         dialog.querySelector("#captain-crud-form").addEventListener("submit", async (e) => {
           e.preventDefault();
           const f = e.currentTarget;
-          const rawImg = f.image_url.value.trim();
-          let safeImg = null;
-          if (rawImg) {
-            safeImg = sanitizeUrl(rawImg);
-            if (!safeImg) {
-              showToast("URL da imagem inválida. Use http:// ou https://.", "error");
-              return;
-            }
-          }
-
           try {
             await repository.upsertCaptain({
               id: captain?.id,
               name_pt: f.name_pt.value,
-              name: f.name.value || f.name_pt.value,
+              name: f.name?.value || f.name_pt.value,
               rarity: f.rarity.value,
-              ability_text: f.ability_text.value,
-              image_url: safeImg,
+              ability_text: f.ability_text?.value || "",
+              image_url: getImageData(),
             });
             closeModal();
             showToast(captain ? "Capitão atualizado!" : "Novo capitão cadastrado!", "success");
@@ -277,7 +390,7 @@ export async function renderCardsPage(container, { currentUser, refreshApp }) {
       if (state.rarity !== "all" && c.rarity !== state.rarity) return false;
       if (state.role !== "all" && !c.tags.includes(state.role)) return false;
       if (q) {
-        const hay = `${c.name_pt} ${c.name} ${c.ability_text} ${c.tags.join(" ")}`.toLowerCase();
+        const hay = `${c.name_pt} ${c.name} ${c.ability_text}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -294,7 +407,7 @@ export async function renderCardsPage(container, { currentUser, refreshApp }) {
       const list = captains.filter((cap) => {
         if (state.rarity !== "all" && cap.rarity !== state.rarity) return false;
         if (!q) return true;
-        return `${cap.name_pt} ${cap.name} ${cap.ability_text}`.toLowerCase().includes(q);
+        return `${cap.name_pt} ${cap.name}`.toLowerCase().includes(q);
       });
       if (countEl) countEl.textContent = `${list.length} capitães`;
 
@@ -322,32 +435,33 @@ export async function renderCardsPage(container, { currentUser, refreshApp }) {
         <div class="catalog-grid">
           ${list
             .map((cap) => {
-              const safeImg = sanitizeUrl(cap.image_url);
-              const emblem = safeImg
-                ? `<img src="${escapeHtml(safeImg)}" alt="" width="28" height="28" style="border-radius:6px; object-fit:cover;" />`
-                : `<span style="font-size:1.25rem;" aria-hidden="true">👑</span>`;
+              const titlePt = cap.name_pt || cap.name;
+              const safeImg = sanitizeImageSrc(cap.image_url);
               return `
-              <article class="catalog-card rarity-${escapeHtml(cap.rarity)}">
-                <div style="display:flex; justify-content:space-between; align-items:center; gap:0.45rem;">
-                  <div style="display:flex; align-items:center; gap:0.45rem; min-width:0;">
-                    ${emblem}
-                    <strong style="font-size:0.94rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">
-                      ${escapeHtml(cap.name_pt || cap.name)}
-                    </strong>
-                  </div>
-                  <span class="badge badge-rarity-${escapeHtml(cap.rarity)}">${rarityLabel(
-                cap.rarity
-              )}</span>
+              <article class="catalog-card rarity-${escapeHtml(cap.rarity)}" title="${escapeHtml(
+                cap.ability_text || titlePt
+              )}">
+                <div class="card-art-frame">
+                  ${
+                    safeImg
+                      ? `<img src="${escapeHtml(safeImg)}" alt="${escapeHtml(titlePt)}" />`
+                      : `<span class="card-art-placeholder">${escapeHtml(
+                          cardInitials(titlePt)
+                        )}</span>`
+                  }
+                  <span class="badge badge-rarity-${escapeHtml(cap.rarity)} card-art-rarity">
+                    ${rarityLabel(cap.rarity)}
+                  </span>
                 </div>
 
-                <p class="card-muted" style="font-size:0.81rem;">${escapeHtml(
-                  cap.ability_text
-                )}</p>
+                <strong style="font-size:0.9rem; text-align:center; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">
+                  ${escapeHtml(titlePt)}
+                </strong>
 
                 ${
                   userIsAdmin
                     ? `
-                  <div class="btn-group" style="margin-top:auto; padding-top:0.35rem;">
+                  <div class="btn-group" style="justify-content:center; margin-top:auto;">
                     <button type="button" class="btn btn-secondary btn-sm" data-edit-captain="${escapeHtml(
                       cap.id
                     )}">Editar</button>
@@ -371,7 +485,7 @@ export async function renderCardsPage(container, { currentUser, refreshApp }) {
       mount.querySelectorAll("[data-del-captain]").forEach((btn) => {
         btn.addEventListener("click", async () => {
           const cap = captainMap.get(btn.dataset.delCaptain);
-          if (!cap || !window.confirm(`Remover o capitão "${cap.name_pt || cap.name}"?`)) return;
+          if (!cap || !window.confirm(`Remover "${cap.name_pt || cap.name}"?`)) return;
           await repository.deleteCaptain(cap.id);
           showToast("Capitão removido.", "warning");
           await refreshApp();
@@ -380,7 +494,7 @@ export async function renderCardsPage(container, { currentUser, refreshApp }) {
       return;
     }
 
-    // Aba Cartas / Plantas
+    // Aba Cartas (visual enxuto: imagem + custo + raridade + nome, sem emoji e sem descrição)
     const list = getFilteredCards();
     if (countEl) countEl.textContent = `${list.length} de ${catalog.length} cartas`;
 
@@ -393,40 +507,36 @@ export async function renderCardsPage(container, { currentUser, refreshApp }) {
       <div class="catalog-grid">
         ${list
           .map((c) => {
-            const safeImg = sanitizeUrl(c.image_url);
-            const emblem = safeImg
-              ? `<img src="${escapeHtml(safeImg)}" alt="" width="24" height="24" style="border-radius:6px; object-fit:cover;" />`
-              : `<span style="font-size:1.15rem;" aria-hidden="true">${cardRoleEmoji(
-                  c.tags
-                )}</span>`;
             const titlePt = c.name_pt || c.name;
+            const safeImg = sanitizeImageSrc(c.image_url);
             return `
-            <article class="catalog-card rarity-${escapeHtml(c.rarity)}">
-              <div style="display:flex; justify-content:space-between; align-items:center; gap:0.45rem;">
-                <div style="display:flex; align-items:center; gap:0.45rem; min-width:0;">
-                  <span class="cost-pill cost-${c.cost}" title="Custo ${c.cost} Moedas Solares">${c.cost}</span>
-                  ${emblem}
-                  <strong style="font-size:0.92rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">
-                    ${escapeHtml(titlePt)}${c.variant ? ` ${escapeHtml(c.variant)}` : ""}
-                  </strong>
-                </div>
-                <span class="badge badge-rarity-${escapeHtml(c.rarity)}">${rarityLabel(
-              c.rarity
-            )}</span>
+            <article class="catalog-card rarity-${escapeHtml(c.rarity)}" title="${escapeHtml(
+              c.ability_text || titlePt
+            )}">
+              <div class="card-art-frame">
+                ${
+                  safeImg
+                    ? `<img src="${escapeHtml(safeImg)}" alt="${escapeHtml(titlePt)}" />`
+                    : `<span class="card-art-placeholder">${escapeHtml(
+                        cardInitials(titlePt)
+                      )}</span>`
+                }
+                <span class="cost-pill cost-${c.cost} card-art-cost" title="Custo ${c.cost}">
+                  ${c.cost}
+                </span>
+                <span class="badge badge-rarity-${escapeHtml(c.rarity)} card-art-rarity">
+                  ${rarityLabel(c.rarity)}
+                </span>
               </div>
 
-              <p class="card-muted" style="font-size:0.8rem;">${escapeHtml(c.ability_text)}</p>
-
-              <div style="display:flex; flex-wrap:wrap; gap:0.3rem; margin-top:auto;">
-                ${c.tags
-                  .map((t) => `<span class="badge badge-neutral">${escapeHtml(tagLabel(t))}</span>`)
-                  .join("")}
-              </div>
+              <strong style="font-size:0.88rem; text-align:center; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">
+                ${escapeHtml(titlePt)}${c.variant ? ` ${escapeHtml(c.variant)}` : ""}
+              </strong>
 
               ${
                 userIsAdmin
                   ? `
-                <div class="btn-group" style="padding-top:0.35rem; border-top:1px solid var(--border-subtle);">
+                <div class="btn-group" style="justify-content:center; margin-top:auto;">
                   <button type="button" class="btn btn-secondary btn-sm" data-edit-card="${escapeHtml(
                     c.id
                   )}">Editar</button>
@@ -450,10 +560,10 @@ export async function renderCardsPage(container, { currentUser, refreshApp }) {
     mount.querySelectorAll("[data-del-card]").forEach((btn) => {
       btn.addEventListener("click", async () => {
         const c = cardMap.get(btn.dataset.delCard);
-        if (!c || !window.confirm(`Remover a carta "${c.name_pt || c.name}" do catálogo?`)) return;
+        if (!c || !window.confirm(`Remover "${c.name_pt || c.name}" do catálogo?`)) return;
         try {
           await repository.deleteCard(c.id);
-          showToast("Carta removida do catálogo.", "warning");
+          showToast("Carta removida.", "warning");
           await refreshApp();
         } catch (err) {
           showToast(err.message || "Não foi possível remover a carta.", "error");
@@ -470,8 +580,8 @@ export async function renderCardsPage(container, { currentUser, refreshApp }) {
           <p class="page-subtitle">
             ${
               userIsAdmin
-                ? "Mantenha a base atualizada: cadastre, edite ou remova cartas e capitães."
-                : "Base oficial de plantas e capitães do clube."
+                ? "Envie imagens (Base64 automático), cadastre, edite ou remova cartas e capitães."
+                : "Base oficial de cartas e capitães do clube."
             }
           </p>
         </div>
@@ -492,7 +602,6 @@ export async function renderCardsPage(container, { currentUser, refreshApp }) {
         </div>
       </div>
 
-      <!-- Abas: Cartas | Capitães -->
       <div class="tabs" role="tablist" aria-label="Tipo de catálogo">
         <button
           type="button"
@@ -523,11 +632,7 @@ export async function renderCardsPage(container, { currentUser, refreshApp }) {
             id="cards-search"
             type="search"
             class="input"
-            placeholder="${
-              activeCatalogTab === "captains"
-                ? "Buscar capitão ou habilidade…"
-                : "Buscar carta ou habilidade…"
-            }"
+            placeholder="${activeCatalogTab === "captains" ? "Buscar capitão…" : "Buscar carta…"}"
             autocomplete="off"
           />
 
@@ -569,8 +674,7 @@ export async function renderCardsPage(container, { currentUser, refreshApp }) {
             <select id="cards-role-filter" class="select">
               <option value="all">Todos os papéis</option>
               ${CARD_ROLES.map(
-                (r) =>
-                  `<option value="${escapeHtml(r.id)}">${r.emoji} ${escapeHtml(r.label)}</option>`
+                (r) => `<option value="${escapeHtml(r.id)}">${escapeHtml(r.label)}</option>`
               ).join("")}
             </select>
           `
