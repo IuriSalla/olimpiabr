@@ -1,16 +1,12 @@
 /**
  * ============================================================================
- * ESQUELETO DO ADAPTADOR SUPABASE (Postgres + Auth + RLS)
+ * ESQUELETO DO ADAPTADOR SUPABASE (Postgres + Auth + RLS) — Corrida do Clube
  * ============================================================================
  *
- * COMO ATIVAR QUANDO ESTIVER PRONTO:
- * 1. Rode o SQL em `supabase/schema.sql` no SQL Editor do seu projeto Supabase.
- * 2. Preencha `SUPABASE_URL` e `SUPABASE_PUBLISHABLE_KEY` abaixo.
- *    ⚠️ SEGURANÇA: NUNCA coloque a `sb_secret_...` (Service Role / Secret Key)
- *    nem a senha do banco neste arquivo! Este site é público no GitHub Pages.
- *    Use APENAS a chave pública (`publishable` / `anon`) combinada com RLS.
- * 3. Carregue o SDK ESM do Supabase via CDN:
- *    import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm";
+ * COMO ATIVAR:
+ * 1. Execute `supabase/schema.sql` e `supabase/seed_admins.sql` no SQL Editor.
+ * 2. Preencha SUPABASE_URL e SUPABASE_PUBLISHABLE_KEY abaixo (NUNCA use Secret Key).
+ * 3. Descomente o import do SDK via CDN e as consultas abaixo.
  * 4. Em `js/data/repository.js`, troque `mockAdapter` por `supabaseAdapter`.
  */
 
@@ -23,12 +19,12 @@ const SUPABASE_PUBLISHABLE_KEY = "SUA_CHAVE_PUBLISHABLE_AQUI";
 
 function notConfigured(methodName) {
   throw new Error(
-    `supabaseAdapter.${methodName}() ainda não está ativo. Configure SUPABASE_URL e ative em js/data/repository.js.`
+    `supabaseAdapter.${methodName}() não está ativo. Configure e ative em js/data/repository.js.`
   );
 }
 
 export const supabaseAdapter = {
-  // ---------------- AUTENTICAÇÃO REAL (Supabase Auth) ----------------
+  // ---------------- AUTH ----------------
   async getCurrentSessionPlayerId() {
     /*
     const { data: { user } } = await supabase.auth.getUser();
@@ -45,43 +41,46 @@ export const supabaseAdapter = {
   },
 
   async setCurrentSessionPlayerId(_playerId) {
-    // Em produção com Supabase Auth, substitua o seletor mock por:
-    // - supabase.auth.signInWithOtp({ email }) ou signInWithPassword({ email, password })
-    // - supabase.auth.signOut()
+    // Em produção, usar supabase.auth.signInWithOtp / signInWithOAuth / signOut
     return notConfigured("setCurrentSessionPlayerId");
   },
 
-  // ---------------- CONFIGURAÇÕES DO CLÃ ----------------
-  async getClanSettings() {
+  // ---------------- CLUB SETTINGS ----------------
+  async getClubSettings() {
     /*
-    const { data, error } = await supabase.from("clan_settings").select("*").single();
+    const { data, error } = await supabase.from("club_settings").select("*").single();
     if (error) throw error;
     return data;
     */
-    return notConfigured("getClanSettings");
+    return notConfigured("getClubSettings");
   },
 
-  async updateClanSettings(_patch) {
+  async updateClubSettings(_patch) {
     /*
     const { data, error } = await supabase
-      .from("clan_settings")
-      .update(patch)
-      .eq("id", 1)
-      .select()
-      .single();
+      .from("club_settings").update(patch).eq("id", 1).select().single();
     if (error) throw error;
     return data;
     */
-    return notConfigured("updateClanSettings");
+    return notConfigured("updateClubSettings");
   },
 
-  // ---------------- PLAYERS ----------------
+  // ---------------- CARD CATALOG ----------------
+  async getCardCatalog() {
+    /*
+    const { data, error } = await supabase
+      .from("card_catalog").select("*").order("cost").order("name");
+    if (error) throw error;
+    return data;
+    */
+    return notConfigured("getCardCatalog");
+  },
+
+  // ---------------- PLAYERS & PLAYER_CARDS ----------------
   async getPlayers() {
     /*
     const { data, error } = await supabase
-      .from("players")
-      .select("*")
-      .order("trophies", { ascending: false });
+      .from("players").select("*").order("account_power_pct", { ascending: false });
     if (error) throw error;
     return data;
     */
@@ -90,24 +89,27 @@ export const supabaseAdapter = {
 
   async getPlayerById(_id) {
     /*
-    const { data, error } = await supabase
-      .from("players")
-      .select("*")
-      .eq("id", id)
-      .single();
+    const { data, error } = await supabase.from("players").select("*").eq("id", id).single();
     if (error) throw error;
     return data;
     */
     return notConfigured("getPlayerById");
   },
 
+  async getPlayerCards(_playerId = null) {
+    /*
+    let q = supabase.from("player_cards").select("*");
+    if (playerId) q = q.eq("player_id", playerId);
+    const { data, error } = await q;
+    if (error) throw error;
+    return data;
+    */
+    return notConfigured("getPlayerCards");
+  },
+
   async upsertPlayer(_playerData) {
     /*
-    const { data, error } = await supabase
-      .from("players")
-      .upsert(playerData)
-      .select()
-      .single();
+    const { data, error } = await supabase.from("players").upsert(playerData).select().single();
     if (error) throw error;
     return data;
     */
@@ -117,106 +119,63 @@ export const supabaseAdapter = {
   async togglePlayerActive(_playerId, _active) {
     /*
     const { data, error } = await supabase
-      .from("players")
-      .update({ active })
-      .eq("id", playerId)
-      .select()
-      .single();
+      .from("players").update({ active }).eq("id", playerId).select().single();
     if (error) throw error;
     return data;
     */
     return notConfigured("togglePlayerActive");
   },
 
-  async getPlayerTrophyHistory(_playerId) {
+  // ---------------- WEEKS & BOSSES ----------------
+  async getWeeks() {
     /*
     const { data, error } = await supabase
-      .from("player_trophy_history")
-      .select("*")
-      .eq("player_id", playerId)
-      .order("recorded_at", { ascending: true });
+      .from("weeks").select("*").order("start_at", { ascending: false });
     if (error) throw error;
     return data;
     */
-    return notConfigured("getPlayerTrophyHistory");
+    return notConfigured("getWeeks");
   },
 
-  // ---------------- WARS ----------------
-  async getWars() {
+  async upsertWeek(_weekData) {
     /*
-    const { data, error } = await supabase
-      .from("wars")
-      .select("*")
-      .order("start_at", { ascending: false });
+    const { data, error } = await supabase.from("weeks").upsert(weekData).select().single();
     if (error) throw error;
     return data;
     */
-    return notConfigured("getWars");
+    return notConfigured("upsertWeek");
   },
 
-  async upsertWar(_warData) {
+  async deleteWeek(_weekId) {
     /*
-    const { data, error } = await supabase.from("wars").upsert(warData).select().single();
-    if (error) throw error;
-    return data;
-    */
-    return notConfigured("upsertWar");
-  },
-
-  async deleteWar(_warId) {
-    /*
-    const { error } = await supabase.from("wars").delete().eq("id", warId);
+    const { error } = await supabase.from("weeks").delete().eq("id", weekId);
     if (error) throw error;
     return true;
     */
-    return notConfigured("deleteWar");
+    return notConfigured("deleteWeek");
   },
 
-  // ---------------- PHASES ----------------
-  async getPhases() {
+  async getBosses(_weekId = null) {
     /*
-    const { data, error } = await supabase
-      .from("phases")
-      .select("*")
-      .order("order", { ascending: true });
+    let q = supabase.from("bosses").select("*").order("order", { ascending: true });
+    if (weekId) q = q.eq("week_id", weekId);
+    const { data, error } = await q;
     if (error) throw error;
     return data;
     */
-    return notConfigured("getPhases");
+    return notConfigured("getBosses");
   },
 
-  async getPhasesByWar(_warId) {
+  async upsertBoss(_bossData) {
     /*
-    const { data, error } = await supabase
-      .from("phases")
-      .select("*")
-      .eq("war_id", warId)
-      .order("order", { ascending: true });
+    const { data, error } = await supabase.from("bosses").upsert(bossData).select().single();
     if (error) throw error;
     return data;
     */
-    return notConfigured("getPhasesByWar");
+    return notConfigured("upsertBoss");
   },
 
-  async upsertPhase(_phaseData) {
-    /*
-    const { data, error } = await supabase.from("phases").upsert(phaseData).select().single();
-    if (error) throw error;
-    return data;
-    */
-    return notConfigured("upsertPhase");
-  },
-
-  async deletePhase(_phaseId) {
-    /*
-    const { error } = await supabase.from("phases").delete().eq("id", phaseId);
-    if (error) throw error;
-    return true;
-    */
-    return notConfigured("deletePhase");
-  },
-
-  // ---------------- DECKS & PHASE_DECKS ----------------
+  // ---------------- DECKS & BOSS_DECKS ----------------
   async listDecks() {
     /*
     const { data, error } = await supabase.from("decks").select("*").order("name");
@@ -228,6 +187,7 @@ export const supabaseAdapter = {
 
   async upsertDeck(_deckData) {
     /*
+    // A validação de 3+3+3 e anti-variante duplicada também pode ser reforçada por trigger SQL
     const { data, error } = await supabase.from("decks").upsert(deckData).select().single();
     if (error) throw error;
     return data;
@@ -244,46 +204,42 @@ export const supabaseAdapter = {
     return notConfigured("deleteDeck");
   },
 
-  async getPhaseDecks(_phaseId = null) {
+  async getBossDecks(_bossId = null) {
     /*
-    let query = supabase.from("phase_decks").select("*").order("priority", { ascending: true });
-    if (phaseId) query = query.eq("phase_id", phaseId);
-    const { data, error } = await query;
+    let q = supabase.from("boss_decks").select("*").order("priority", { ascending: true });
+    if (bossId) q = q.eq("boss_id", bossId);
+    const { data, error } = await q;
     if (error) throw error;
     return data;
     */
-    return notConfigured("getPhaseDecks");
+    return notConfigured("getBossDecks");
   },
 
-  async setPhaseDecks(_phaseId, _orderedDeckIds) {
+  async setBossDecks(_bossId, _orderedDeckIds) {
     /*
-    // Idealmente encapsulado em uma função RPC Postgres (transação atômica)
-    await supabase.from("phase_decks").delete().eq("phase_id", phaseId);
+    await supabase.from("boss_decks").delete().eq("boss_id", bossId);
     const rows = orderedDeckIds.map((deck_id, idx) => ({
-      phase_id: phaseId,
+      boss_id: bossId,
       deck_id,
       priority: idx + 1,
     }));
-    if (rows.length > 0) {
-      const { error } = await supabase.from("phase_decks").insert(rows);
+    if (rows.length) {
+      const { error } = await supabase.from("boss_decks").insert(rows);
       if (error) throw error;
     }
-    return this.getPhaseDecks(phaseId);
+    return this.getBossDecks(bossId);
     */
-    return notConfigured("setPhaseDecks");
+    return notConfigured("setBossDecks");
   },
 
-  // ---------------- SCORE ENTRIES ----------------
+  // ---------------- SCORE ENTRIES (EM K) ----------------
   async getScoreEntries(_filters = {}) {
     /*
-    let query = supabase
-      .from("score_entries")
-      .select("*")
-      .order("created_at", { ascending: false });
-    if (filters.playerId) query = query.eq("player_id", filters.playerId);
-    if (filters.phaseId) query = query.eq("phase_id", filters.phaseId);
-    if (filters.status) query = query.eq("status", filters.status);
-    const { data, error } = await query;
+    let q = supabase.from("score_entries").select("*").order("created_at", { ascending: false });
+    if (filters.playerId) q = q.eq("player_id", filters.playerId);
+    if (filters.bossId) q = q.eq("boss_id", filters.bossId);
+    if (filters.status) q = q.eq("status", filters.status);
+    const { data, error } = await q;
     if (error) throw error;
     return data;
     */
@@ -292,17 +248,9 @@ export const supabaseAdapter = {
 
   async upsertScore(_payload) {
     /*
-    // RLS garante que `player_id` pertença ao `auth.uid()` autenticado e status = 'pending'
     const { data, error } = await supabase
       .from("score_entries")
-      .insert({
-        player_id: payload.player_id,
-        phase_id: payload.phase_id,
-        points: payload.points,
-        note: payload.note,
-        proof_url: payload.proof_url,
-        status: "pending",
-      })
+      .insert({ ...payload, status: "pending" })
       .select()
       .single();
     if (error) throw error;
@@ -313,14 +261,11 @@ export const supabaseAdapter = {
 
   async reviewScore(_entryId, _review) {
     /*
-    // RLS permite UPDATE em score_entries apenas para players com role IN ('lider', 'co_lider')
-    // Sugestão: criar RPC `approve_score_entry(entry_id, new_points)` para substituir
-    // atomicamente eventual score aprovado anterior na mesma fase.
     const { data, error } = await supabase
       .from("score_entries")
       .update({
         status: review.status,
-        points: review.points,
+        points_k: review.points_k,
         note: review.note,
         reviewed_by: review.reviewed_by,
       })
@@ -336,10 +281,10 @@ export const supabaseAdapter = {
   // ---------------- DECK VOTES ----------------
   async getDeckVotes(_filters = {}) {
     /*
-    let query = supabase.from("deck_votes").select("*");
-    if (filters.phaseId) query = query.eq("phase_id", filters.phaseId);
-    if (filters.playerId) query = query.eq("player_id", filters.playerId);
-    const { data, error } = await query;
+    let q = supabase.from("deck_votes").select("*");
+    if (filters.bossId) q = q.eq("boss_id", filters.bossId);
+    if (filters.playerId) q = q.eq("player_id", filters.playerId);
+    const { data, error } = await q;
     if (error) throw error;
     return data;
     */
@@ -348,17 +293,9 @@ export const supabaseAdapter = {
 
   async castVote(_payload) {
     /*
-    // Constraint UNIQUE(player_id, phase_id) + RLS garantindo fase ativa e dono do voto
     const { data, error } = await supabase
       .from("deck_votes")
-      .upsert(
-        {
-          player_id: payload.player_id,
-          phase_id: payload.phase_id,
-          deck_id: payload.deck_id,
-        },
-        { onConflict: "player_id,phase_id" }
-      )
+      .upsert(payload, { onConflict: "player_id,boss_id" })
       .select()
       .single();
     if (error) throw error;
@@ -367,15 +304,12 @@ export const supabaseAdapter = {
     return notConfigured("castVote");
   },
 
-  // ---------------- BACKUP ----------------
   async exportAllData() {
     return notConfigured("exportAllData");
   },
-
   async importAllData(_payload) {
     return notConfigured("importAllData");
   },
-
   async resetDemoData() {
     return notConfigured("resetDemoData");
   },

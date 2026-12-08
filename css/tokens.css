@@ -1,22 +1,27 @@
 /* ==========================================================================
-   Olímpia BR — Design Tokens (Dark Clean: Plantas + Fogo)
+   Olímpia BR — Design Tokens (Dark & Light Mode + Raridades R/E/L + Custos 3/5/8)
    ========================================================================== */
 
-:root {
-  /* Superfícies sóbrias e limpas */
+:root,
+[data-theme="dark"] {
+  color-scheme: dark;
+
+  /* Superfícies Dark */
   --bg-base: #0a0f0c;
   --bg-surface: #111814;
   --bg-elevated: #17211b;
-  --bg-card-hover: #1c2821;
+  --bg-card-hover: #1d2a22;
   --bg-input: #0c120f;
+  --bg-header: rgba(10, 15, 12, 0.92);
+  --bg-modal-backdrop: rgba(5, 9, 6, 0.78);
 
-  /* Paleta da marca: Verde Botânico + Laranja Brasa */
+  /* Marca: Verde Planta + Laranja Fogo */
   --brand-green: #22c55e;
   --brand-green-bright: #4ade80;
-  --brand-green-dim: rgba(34, 197, 94, 0.12);
+  --brand-green-dim: rgba(34, 197, 94, 0.14);
   --brand-fire: #f97316;
   --brand-fire-bright: #fb923c;
-  --brand-fire-dim: rgba(249, 115, 22, 0.13);
+  --brand-fire-dim: rgba(249, 115, 22, 0.14);
 
   --grad-fire: linear-gradient(135deg, #f97316 0%, #ea580c 100%);
   --grad-plant: linear-gradient(135deg, #22c55e 0%, #16a34a 100%);
@@ -27,7 +32,7 @@
     ),
     radial-gradient(
       ellipse at 0% 100%,
-      rgba(34, 197, 94, 0.1),
+      rgba(34, 197, 94, 0.11),
       transparent 50%
     ),
     #111814;
@@ -35,31 +40,51 @@
   /* Texto */
   --text-primary: #eef5f0;
   --text-secondary: #9cb2a4;
-  --text-muted: #6c8274;
+  --text-muted: #6f8778;
   --text-on-accent: #07120a;
 
-  /* Bordas sutis */
-  --border-subtle: rgba(156, 178, 164, 0.12);
-  --border-strong: rgba(156, 178, 164, 0.24);
-  --border-green: rgba(74, 222, 128, 0.34);
-  --border-fire: rgba(251, 146, 60, 0.36);
+  /* Bordas */
+  --border-subtle: rgba(156, 178, 164, 0.13);
+  --border-strong: rgba(156, 178, 164, 0.25);
+  --border-green: rgba(74, 222, 128, 0.36);
+  --border-fire: rgba(251, 146, 60, 0.38);
 
-  /* Semântica */
+  /* Estados Semânticos */
   --status-success: #22c55e;
-  --status-success-bg: rgba(34, 197, 94, 0.12);
+  --status-success-bg: rgba(34, 197, 94, 0.13);
   --status-warning: #f59e0b;
-  --status-warning-bg: rgba(245, 158, 11, 0.13);
+  --status-warning-bg: rgba(245, 158, 11, 0.14);
+  --status-warning-text: #fbbf24;
   --status-danger: #f43f5e;
-  --status-danger-bg: rgba(244, 63, 94, 0.13);
+  --status-danger-bg: rgba(244, 63, 94, 0.14);
+  --status-danger-text: #fb7185;
   --status-info: #38bdf8;
-  --status-info-bg: rgba(56, 189, 248, 0.12);
+  --status-info-bg: rgba(56, 189, 248, 0.14);
+  --status-info-text: #7dd3fc;
 
-  /* Tipografia */
+  /* Raridades (Rara / Épica / Lendária) */
+  --rarity-r: #38bdf8;
+  --rarity-r-bg: rgba(56, 189, 248, 0.12);
+  --rarity-r-border: rgba(56, 189, 248, 0.35);
+
+  --rarity-e: #c084fc;
+  --rarity-e-bg: rgba(168, 85, 247, 0.14);
+  --rarity-e-border: rgba(192, 132, 252, 0.38);
+
+  --rarity-l: #fbbf24;
+  --rarity-l-bg: rgba(245, 158, 11, 0.14);
+  --rarity-l-border: rgba(251, 191, 36, 0.44);
+
+  /* Custos (3 / 5 / 8) */
+  --cost-3: #22c55e;
+  --cost-5: #38bdf8;
+  --cost-8: #f97316;
+
+  /* Tipografia e Layout */
   --font-display: "Outfit", system-ui, -apple-system, sans-serif;
   --font-body: "Inter", system-ui, -apple-system, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
 
-  /* Raios e Sombras */
   --radius-sm: 8px;
   --radius-md: 12px;
   --radius-lg: 16px;
@@ -67,8 +92,85 @@
 
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.28);
   --shadow-md: 0 10px 30px rgba(0, 0, 0, 0.42);
-
-  /* Layout */
+  --row-hover: rgba(255, 255, 255, 0.028);
+  --track-bg: rgba(255, 255, 255, 0.08);
   --mobile-nav-height: 64px;
-  --container-max: 1120px;
+  --container-max: 1160px;
+}
+
+/* ==========================================================================
+   Modo Claro (Light Theme Opcional)
+   ========================================================================== */
+[data-theme="light"] {
+  color-scheme: light;
+
+  --bg-base: #f4f7f5;
+  --bg-surface: #ffffff;
+  --bg-elevated: #f8faf8;
+  --bg-card-hover: #eef4f0;
+  --bg-input: #ffffff;
+  --bg-header: rgba(255, 255, 255, 0.92);
+  --bg-modal-backdrop: rgba(15, 23, 18, 0.52);
+
+  --brand-green: #16a34a;
+  --brand-green-bright: #15803d;
+  --brand-green-dim: rgba(22, 163, 74, 0.11);
+  --brand-fire: #ea580c;
+  --brand-fire-bright: #c2410c;
+  --brand-fire-dim: rgba(234, 88, 12, 0.11);
+
+  --grad-hero: radial-gradient(
+      ellipse at 100% 0%,
+      rgba(249, 115, 22, 0.12),
+      transparent 55%
+    ),
+    radial-gradient(
+      ellipse at 0% 100%,
+      rgba(34, 197, 94, 0.1),
+      transparent 50%
+    ),
+    #ffffff;
+
+  --text-primary: #111f16;
+  --text-secondary: #425a4b;
+  --text-muted: #667d6f;
+  --text-on-accent: #ffffff;
+
+  --border-subtle: rgba(17, 31, 22, 0.1);
+  --border-strong: rgba(17, 31, 22, 0.2);
+  --border-green: rgba(22, 163, 74, 0.35);
+  --border-fire: rgba(234, 88, 12, 0.36);
+
+  --status-success: #16a34a;
+  --status-success-bg: rgba(22, 163, 74, 0.12);
+  --status-warning: #d97706;
+  --status-warning-bg: rgba(217, 119, 6, 0.12);
+  --status-warning-text: #b45309;
+  --status-danger: #e11d48;
+  --status-danger-bg: rgba(225, 29, 72, 0.1);
+  --status-danger-text: #be123c;
+  --status-info: #0284c7;
+  --status-info-bg: rgba(2, 132, 199, 0.11);
+  --status-info-text: #0369a1;
+
+  --rarity-r: #0284c7;
+  --rarity-r-bg: rgba(2, 132, 199, 0.09);
+  --rarity-r-border: rgba(2, 132, 199, 0.32);
+
+  --rarity-e: #7e22ce;
+  --rarity-e-bg: rgba(126, 34, 206, 0.09);
+  --rarity-e-border: rgba(126, 34, 206, 0.32);
+
+  --rarity-l: #b45309;
+  --rarity-l-bg: rgba(217, 119, 6, 0.11);
+  --rarity-l-border: rgba(217, 119, 6, 0.38);
+
+  --cost-3: #16a34a;
+  --cost-5: #0284c7;
+  --cost-8: #ea580c;
+
+  --shadow-sm: 0 1px 3px rgba(17, 31, 22, 0.08);
+  --shadow-md: 0 10px 28px rgba(17, 31, 22, 0.14);
+  --row-hover: rgba(17, 31, 22, 0.03);
+  --track-bg: rgba(17, 31, 22, 0.09);
 }

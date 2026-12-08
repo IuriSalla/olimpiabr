@@ -1,5 +1,5 @@
 /* ==========================================================================
-   Olímpia BR — Layout Principal Limpo e Responsivo (Mobile-First)
+   Olímpia BR — Layout Principal Responsivo (Dark & Light)
    ========================================================================== */
 
 *,
@@ -23,6 +23,7 @@ body {
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
   overflow-x: hidden;
+  transition: background-color 0.18s ease, color 0.18s ease;
 }
 
 h1,
@@ -57,7 +58,7 @@ textarea {
 }
 
 :focus-visible {
-  outline: 2px solid var(--brand-fire-bright);
+  outline: 2px solid var(--brand-fire);
   outline-offset: 2px;
 }
 
@@ -94,7 +95,6 @@ textarea {
   font-variant-numeric: tabular-nums;
 }
 
-/* Shell */
 .app-shell {
   display: flex;
   flex-direction: column;
@@ -105,7 +105,7 @@ textarea {
   position: sticky;
   top: 0;
   z-index: 50;
-  background: rgba(10, 15, 12, 0.9);
+  background: var(--bg-header);
   backdrop-filter: blur(12px);
   border-bottom: 1px solid var(--border-subtle);
 }
@@ -113,17 +113,17 @@ textarea {
 .header-inner {
   max-width: var(--container-max);
   margin: 0 auto;
-  padding: 0.65rem 1rem;
+  padding: 0.6rem 1rem;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 0.75rem;
+  gap: 0.65rem;
 }
 
 .brand-link {
   display: inline-flex;
   align-items: center;
-  gap: 0.6rem;
+  gap: 0.55rem;
   color: var(--text-primary);
   text-decoration: none;
   flex-shrink: 0;
@@ -146,7 +146,7 @@ textarea {
 
 .brand-title {
   font-family: var(--font-display);
-  font-size: 1.05rem;
+  font-size: 1.02rem;
   font-weight: 800;
   display: block;
   line-height: 1.05;
@@ -154,27 +154,26 @@ textarea {
 
 .brand-subtitle {
   display: block;
-  font-size: 0.68rem;
+  font-size: 0.66rem;
   color: var(--text-muted);
   letter-spacing: 0.04em;
   text-transform: uppercase;
 }
 
-/* Desktop Nav */
 .desktop-nav {
   display: none;
   align-items: center;
-  gap: 0.2rem;
+  gap: 0.15rem;
 }
 
 .nav-link {
   display: inline-flex;
   align-items: center;
-  gap: 0.42rem;
-  padding: 0.48rem 0.8rem;
+  gap: 0.38rem;
+  padding: 0.45rem 0.72rem;
   border-radius: var(--radius-sm);
   color: var(--text-secondary);
-  font-size: 0.86rem;
+  font-size: 0.84rem;
   font-weight: 600;
   transition: background 0.15s ease, color 0.15s ease;
   text-decoration: none;
@@ -199,22 +198,48 @@ textarea {
 .nav-badge {
   background: var(--brand-fire);
   color: #fff;
-  font-size: 0.68rem;
+  font-size: 0.66rem;
   font-weight: 700;
-  padding: 0.06rem 0.42rem;
+  padding: 0.05rem 0.4rem;
   border-radius: var(--radius-full);
   line-height: 1.35;
 }
 
-/* Seletor de sessão limpo */
-.session-switcher {
+.header-controls {
   display: inline-flex;
   align-items: center;
   gap: 0.45rem;
+  min-width: 0;
+}
+
+.theme-toggle {
+  width: 34px;
+  height: 34px;
+  border-radius: var(--radius-full);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.theme-toggle:hover {
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  border-color: var(--border-strong);
+}
+
+.session-switcher {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
   background: var(--bg-surface);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-full);
-  padding: 0.3rem 0.65rem;
+  padding: 0.28rem 0.6rem;
   min-width: 0;
 }
 
@@ -238,10 +263,10 @@ textarea {
   background: transparent;
   border: none;
   color: var(--text-primary);
-  font-size: 0.8rem;
+  font-size: 0.78rem;
   font-weight: 600;
   cursor: pointer;
-  max-width: 145px;
+  max-width: 135px;
   text-overflow: ellipsis;
 }
 
@@ -251,19 +276,18 @@ textarea {
   color: var(--text-primary);
 }
 
-/* Main Content */
 .app-main {
   flex: 1;
   width: 100%;
   max-width: var(--container-max);
   margin: 0 auto;
-  padding: 1.4rem 1rem calc(var(--mobile-nav-height) + 2rem);
+  padding: 1.35rem 1rem calc(var(--mobile-nav-height) + 2rem);
 }
 
 .page-section {
   display: flex;
   flex-direction: column;
-  gap: 1.5rem;
+  gap: 1.35rem;
 }
 
 .page-header {
@@ -275,30 +299,35 @@ textarea {
 }
 
 .page-title {
-  font-size: clamp(1.4rem, 3.4vw, 1.85rem);
+  font-size: clamp(1.38rem, 3.3vw, 1.82rem);
   font-weight: 800;
 }
 
 .page-subtitle {
   color: var(--text-secondary);
-  font-size: 0.88rem;
-  margin-top: 0.25rem;
+  font-size: 0.87rem;
+  margin-top: 0.22rem;
 }
 
-/* Grids */
 .grid-kpi {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.85rem;
+  gap: 0.8rem;
 }
 
 .grid-2 {
   display: grid;
   grid-template-columns: 1fr;
-  gap: 1.15rem;
+  gap: 1.1rem;
 }
 
-/* Mobile Bottom Nav */
+.grid-3 {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 1rem;
+}
+
+/* Mobile Bottom Nav (6 itens) */
 .mobile-nav {
   position: fixed;
   bottom: 0;
@@ -306,12 +335,12 @@ textarea {
   right: 0;
   z-index: 60;
   height: var(--mobile-nav-height);
-  background: rgba(10, 15, 12, 0.96);
+  background: var(--bg-header);
   backdrop-filter: blur(14px);
   border-top: 1px solid var(--border-subtle);
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
-  padding: 0.25rem 0.25rem env(safe-area-inset-bottom);
+  grid-template-columns: repeat(6, 1fr);
+  padding: 0.2rem 0.15rem env(safe-area-inset-bottom);
 }
 
 .mobile-nav-item {
@@ -320,9 +349,9 @@ textarea {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 0.22rem;
+  gap: 0.2rem;
   color: var(--text-muted);
-  font-size: 0.67rem;
+  font-size: 0.63rem;
   font-weight: 600;
   text-decoration: none;
   border-radius: var(--radius-sm);
@@ -343,21 +372,20 @@ textarea {
 
 .mobile-nav-dot {
   position: absolute;
-  top: 7px;
-  right: calc(50% - 17px);
-  min-width: 15px;
-  height: 15px;
-  padding: 0 4px;
+  top: 6px;
+  right: calc(50% - 15px);
+  min-width: 14px;
+  height: 14px;
+  padding: 0 3px;
   border-radius: var(--radius-full);
   background: var(--brand-fire);
   color: #fff;
-  font-size: 0.62rem;
+  font-size: 0.6rem;
   font-weight: 700;
   display: grid;
   place-items: center;
 }
 
-/* Loading State */
 .loading-state {
   min-height: 45vh;
   display: flex;
@@ -394,8 +422,12 @@ textarea {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
+  .grid-3 {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
   .app-main {
-    padding: 2rem 1.5rem 3rem;
+    padding: 1.85rem 1.5rem 3rem;
   }
 
   .mobile-nav {
@@ -407,6 +439,6 @@ textarea {
   }
 
   .session-select {
-    max-width: 185px;
+    max-width: 168px;
   }
 }

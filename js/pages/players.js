@@ -1,5 +1,7 @@
 /**
- * Página 2 — Tabela de Progressão dos Jogadores (clean & scannable).
+ * Página 2 — Tabela de Progressão do Clube.
+ * Colunas: nickname, cargo, troféus, Power %, melhor por chefe (3),
+ * total semana, total acumulado, última atualização.
  */
 
 import { repository } from "../data/repository.js";
@@ -7,6 +9,7 @@ import {
   escapeHtml,
   formatDateTime,
   formatNumber,
+  formatPointsK,
   roleBadgeClass,
   roleLabel,
 } from "../utils/sanitize.js";
@@ -15,16 +18,25 @@ const ROLE_ORDER = { lider: 3, co_lider: 2, membro: 1 };
 
 export async function renderPlayersPage(container) {
   const ctx = await repository.getDashboardContext();
-  const { playerStats, minPointsGoal } = ctx;
+  const { playerStats, minWeekPointsK, currentWeek } = ctx;
 
   const state = {
     search: "",
     role: "all",
     onlyBelowGoal: false,
     showInactive: false,
-    sortKey: "currentWarPoints",
+    sortKey: "currentWeekTotalK",
     sortDir: "desc",
   };
+
+  function getValue(p, key) {
+    if (key === "boss_beetlejuice") return p.bossScores.capn_beetlejuice;
+    if (key === "boss_wasp") return p.bossScores.queen_wasp;
+    if (key === "boss_golden") return p.bossScores.golden_beetle;
+    if (key === "role") return ROLE_ORDER[p.role] || 0;
+    if (key === "lastUpdate") return new Date(p.lastUpdate || 0).getTime();
+    return Number(p[key]) || 0;
+  }
 
   function getFilteredAndSorted() {
     const query = state.search.trim().toLowerCase();
@@ -38,23 +50,11 @@ export async function renderPlayersPage(container) {
 
     const dir = state.sortDir === "asc" ? 1 : -1;
     filtered.sort((a, b) => {
-      let valA;
-      let valB;
-      switch (state.sortKey) {
-        case "nickname":
-          return a.nickname.localeCompare(b.nickname, "pt-BR") * dir;
-        case "role":
-          valA = ROLE_ORDER[a.role] || 0;
-          valB = ROLE_ORDER[b.role] || 0;
-          break;
-        case "lastUpdate":
-          valA = new Date(a.lastUpdate || 0).getTime();
-          valB = new Date(b.lastUpdate || 0).getTime();
-          break;
-        default:
-          valA = Number(a[state.sortKey]) || 0;
-          valB = Number(b[state.sortKey]) || 0;
+      if (state.sortKey === "nickname") {
+        return a.nickname.localeCompare(b.nickname, "pt-BR") * dir;
       }
+      const valA = getValue(a, state.sortKey);
+      const valB = getValue(b, state.sortKey);
       if (valA === valB) return a.nickname.localeCompare(b.nickname, "pt-BR");
       return (valA - valB) * dir;
     });
@@ -70,27 +70,30 @@ export async function renderPlayersPage(container) {
   function renderTable() {
     const rows = getFilteredAndSorted();
     const countEl = container.querySelector("#players-count-label");
-    if (countEl) countEl.textContent = `${rows.length} jogadores`;
+    if (countEl) countEl.textContent = `${rows.length} membros`;
 
     const columns = [
       { key: "nickname", label: "Jogador" },
-      { key: "level", label: "Nível" },
-      { key: "trophies", label: "Troféus" },
-      { key: "currentWarPoints", label: "Guerra Atual" },
-      { key: "totalPoints", label: "Acumulados" },
       { key: "role", label: "Cargo" },
+      { key: "trophies", label: "Troféus" },
+      { key: "account_power_pct", label: "Power" },
+      { key: "boss_beetlejuice", label: "Beetlejuice" },
+      { key: "boss_wasp", label: "Q. Wasp" },
+      { key: "boss_golden", label: "G. Beetle" },
+      { key: "currentWeekTotalK", label: "Semana" },
+      { key: "totalAccumulatedK", label: "Acumulado" },
       { key: "lastUpdate", label: "Atualização" },
     ];
 
-    const tableWrap = container.querySelector("#players-table-mount");
-    if (!tableWrap) return;
+    const mount = container.querySelector("#players-table-mount");
+    if (!mount) return;
 
     if (rows.length === 0) {
-      tableWrap.innerHTML = `<div class="empty-state">Nenhum jogador encontrado com os filtros atuais.</div>`;
+      mount.innerHTML = `<div class="empty-state">Nenhum membro encontrado com os filtros aplicados.</div>`;
       return;
     }
 
-    tableWrap.innerHTML = `
+    mount.innerHTML = `
       <div class="table-wrap">
         <table class="data-table">
           <thead>
@@ -125,13 +128,13 @@ export async function renderPlayersPage(container) {
                   .filter(Boolean)
                   .join(" ");
 
-                const alertTag = !p.active
+                const statusTag = !p.active
                   ? `<span class="badge badge-neutral">Inativo</span>`
                   : p.belowGoal
-                  ? `<span class="badge badge-danger">Abaixo da meta</span>`
+                  ? `<span class="badge badge-danger">Abaixo</span>`
                   : "";
 
-                const pendingTag =
+                const pendTag =
                   p.pendingCount > 0
                     ? `<span class="badge badge-warning">${p.pendingCount} pend.</span>`
                     : "";
@@ -139,26 +142,35 @@ export async function renderPlayersPage(container) {
                 return `
                 <tr class="${rowClasses}">
                   <td>
-                    <div style="display:flex; flex-wrap:wrap; align-items:center; gap:0.45rem;">
+                    <div style="display:flex; flex-wrap:wrap; align-items:center; gap:0.4rem;">
                       <a href="#/players/${encodeURIComponent(p.id)}" class="player-link">
                         ${escapeHtml(p.nickname)}
                       </a>
-                      ${alertTag}
-                      ${pendingTag}
+                      ${statusTag}
+                      ${pendTag}
                     </div>
                   </td>
-                  <td class="mono">${formatNumber(p.level)}</td>
+                  <td><span class="badge ${roleBadgeClass(p.role)}">${roleLabel(p.role)}</span></td>
                   <td class="mono">${formatNumber(p.trophies)}</td>
+                  <td class="mono">${p.account_power_pct}%</td>
+                  <td class="mono">${
+                    p.bossScores.capn_beetlejuice
+                      ? formatPointsK(p.bossScores.capn_beetlejuice)
+                      : "—"
+                  }</td>
+                  <td class="mono">${
+                    p.bossScores.queen_wasp ? formatPointsK(p.bossScores.queen_wasp) : "—"
+                  }</td>
+                  <td class="mono">${
+                    p.bossScores.golden_beetle ? formatPointsK(p.bossScores.golden_beetle) : "—"
+                  }</td>
                   <td class="mono" style="font-weight:700; color:${
-                    p.belowGoal ? "#fb7185" : "var(--brand-green-bright)"
+                    p.belowGoal ? "var(--status-danger-text)" : "var(--brand-green-bright)"
                   };">
-                    ${formatNumber(p.currentWarPoints)}
+                    ${formatPointsK(p.currentWeekTotalK)}
                   </td>
-                  <td class="mono">${formatNumber(p.totalPoints)}</td>
-                  <td>
-                    <span class="badge ${roleBadgeClass(p.role)}">${roleLabel(p.role)}</span>
-                  </td>
-                  <td class="card-muted mono" style="font-size:0.78rem;">
+                  <td class="mono">${formatPointsK(p.totalAccumulatedK)}</td>
+                  <td class="card-muted mono" style="font-size:0.76rem;">
                     ${formatDateTime(p.lastUpdate)}
                   </td>
                 </tr>
@@ -170,7 +182,7 @@ export async function renderPlayersPage(container) {
       </div>
     `;
 
-    tableWrap.querySelectorAll("[data-sort]").forEach((btn) => {
+    mount.querySelectorAll("[data-sort]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const key = btn.dataset.sort;
         if (state.sortKey === key) {
@@ -188,11 +200,13 @@ export async function renderPlayersPage(container) {
     <section class="page-section">
       <div class="page-header">
         <div>
-          <h1 class="page-title">Jogadores</h1>
+          <h1 class="page-title">Progressão dos Membros</h1>
           <p class="page-subtitle">
-            Meta atual: <strong class="mono">${formatNumber(
-              minPointsGoal
-            )} pts</strong> · Clique em um jogador para ver gráficos e histórico.
+            ${escapeHtml(
+              currentWeek ? currentWeek.label : "Clube"
+            )} · Meta semanal: <strong class="mono">${formatPointsK(
+    minWeekPointsK
+  )}</strong> · Clique em um jogador para ver a evolução semanal.
           </p>
         </div>
         <span id="players-count-label" class="badge badge-neutral"></span>
@@ -200,7 +214,7 @@ export async function renderPlayersPage(container) {
 
       <div class="card">
         <div class="toolbar" style="margin-bottom:1rem;">
-          <label for="players-search" class="sr-only">Buscar jogador</label>
+          <label for="players-search" class="sr-only">Buscar membro</label>
           <input
             id="players-search"
             type="search"
@@ -237,17 +251,14 @@ export async function renderPlayersPage(container) {
     state.search = e.target.value;
     renderTable();
   });
-
   container.querySelector("#players-role-filter")?.addEventListener("change", (e) => {
     state.role = e.target.value;
     renderTable();
   });
-
   container.querySelector("#players-below-goal")?.addEventListener("change", (e) => {
     state.onlyBelowGoal = e.target.checked;
     renderTable();
   });
-
   container.querySelector("#players-show-inactive")?.addEventListener("change", (e) => {
     state.showInactive = e.target.checked;
     renderTable();

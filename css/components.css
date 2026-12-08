@@ -1,19 +1,19 @@
 /* ==========================================================================
-   Olímpia BR — Componentes UI Limpos e Organizados
+   Olímpia BR — Componentes UI (Cartas, Decks 3-5-8, Chefes, Tabelas, Modais)
    ========================================================================== */
 
-/* Cards */
 .card {
   background: var(--bg-surface);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-lg);
-  padding: 1.25rem;
+  padding: 1.2rem;
+  box-shadow: var(--shadow-sm);
 }
 
 .card-hero {
   background: var(--grad-hero);
   border: 1px solid var(--border-fire);
-  padding: 1.5rem;
+  padding: 1.4rem;
 }
 
 .card-header {
@@ -21,8 +21,8 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 0.75rem;
-  margin-bottom: 1rem;
+  gap: 0.7rem;
+  margin-bottom: 0.95rem;
 }
 
 .card-title {
@@ -44,10 +44,11 @@
   background: var(--bg-surface);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
-  padding: 1rem 1.1rem;
+  padding: 0.95rem 1.05rem;
   display: flex;
   flex-direction: column;
-  gap: 0.28rem;
+  gap: 0.25rem;
+  box-shadow: var(--shadow-sm);
 }
 
 .kpi-label {
@@ -60,7 +61,7 @@
 
 .kpi-value {
   font-family: var(--font-display);
-  font-size: clamp(1.3rem, 2.8vw, 1.65rem);
+  font-size: clamp(1.28rem, 2.8vw, 1.65rem);
   font-weight: 800;
   color: var(--text-primary);
 }
@@ -74,16 +75,16 @@
 }
 
 .kpi-meta {
-  font-size: 0.77rem;
+  font-size: 0.76rem;
   color: var(--text-secondary);
 }
 
-/* Badges minimalistas */
+/* Badges */
 .badge {
   display: inline-flex;
   align-items: center;
-  gap: 0.3rem;
-  padding: 0.18rem 0.56rem;
+  gap: 0.28rem;
+  padding: 0.18rem 0.55rem;
   border-radius: var(--radius-full);
   font-size: 0.72rem;
   font-weight: 600;
@@ -102,22 +103,213 @@
 
 .badge-warning {
   background: var(--status-warning-bg);
-  color: #fbbf24;
+  color: var(--status-warning-text);
 }
 
 .badge-danger {
   background: var(--status-danger-bg);
-  color: #fb7185;
+  color: var(--status-danger-text);
 }
 
 .badge-info {
   background: var(--status-info-bg);
-  color: #7dd3fc;
+  color: var(--status-info-text);
 }
 
 .badge-neutral {
-  background: rgba(156, 178, 164, 0.1);
+  background: rgba(156, 178, 164, 0.14);
   color: var(--text-secondary);
+}
+
+/* Badges de Raridade */
+.badge-rarity-R {
+  background: var(--rarity-r-bg);
+  color: var(--rarity-r);
+  border: 1px solid var(--rarity-r-border);
+}
+
+.badge-rarity-E {
+  background: var(--rarity-e-bg);
+  color: var(--rarity-e);
+  border: 1px solid var(--rarity-e-border);
+}
+
+.badge-rarity-L {
+  background: var(--rarity-l-bg);
+  color: var(--rarity-l);
+  border: 1px solid var(--rarity-l-border);
+}
+
+/* Indicador de Custo (3 / 5 / 8) */
+.cost-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 0.35rem;
+  border-radius: 6px;
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  font-weight: 800;
+  color: #fff;
+  flex-shrink: 0;
+}
+
+.cost-pill.cost-3 {
+  background: var(--cost-3);
+}
+
+.cost-pill.cost-5 {
+  background: var(--cost-5);
+}
+
+.cost-pill.cost-8 {
+  background: var(--cost-8);
+}
+
+/* Chip de Carta (Plants on Fire) */
+.card-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.42rem;
+  padding: 0.34rem 0.56rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--text-primary);
+  min-width: 0;
+}
+
+.card-chip.rarity-R {
+  border-color: var(--rarity-r-border);
+  background: var(--rarity-r-bg);
+}
+
+.card-chip.rarity-E {
+  border-color: var(--rarity-e-border);
+  background: var(--rarity-e-bg);
+}
+
+.card-chip.rarity-L {
+  border-color: var(--rarity-l-border);
+  background: var(--rarity-l-bg);
+}
+
+.card-chip-icon {
+  font-size: 0.92rem;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.card-chip-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Linha de 9 Cartas (3 grupos: Custo 3 / Custo 5 / Custo 8) */
+.deck-nine-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0.65rem;
+}
+
+@media (min-width: 640px) {
+  .deck-nine-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.deck-cost-group {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  padding: 0.55rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.deck-cost-group-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+/* Grade do Catálogo de Cartas */
+.catalog-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 0.85rem;
+}
+
+.catalog-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  padding: 0.9rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  transition: border-color 0.15s ease, transform 0.12s ease;
+}
+
+.catalog-card.rarity-R {
+  border-top: 3px solid var(--rarity-r);
+}
+
+.catalog-card.rarity-E {
+  border-top: 3px solid var(--rarity-e);
+}
+
+.catalog-card.rarity-L {
+  border-top: 3px solid var(--rarity-l);
+}
+
+.catalog-card.is-selectable {
+  cursor: pointer;
+}
+
+.catalog-card.is-selectable:hover {
+  border-color: var(--brand-green);
+}
+
+.catalog-card.is-selected {
+  border-color: var(--brand-fire);
+  box-shadow: inset 0 0 0 1px var(--border-fire);
+  background: var(--brand-fire-dim);
+}
+
+/* Cards de Chefe */
+.boss-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  padding: 1.15rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+  box-shadow: var(--shadow-sm);
+}
+
+.boss-card:hover {
+  border-color: var(--border-fire);
+}
+
+.modifier-box {
+  background: var(--bg-elevated);
+  border-left: 3px solid var(--brand-fire);
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  padding: 0.65rem 0.8rem;
+  font-size: 0.83rem;
 }
 
 /* Botões */
@@ -125,11 +317,11 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 0.42rem;
-  padding: 0.54rem 0.95rem;
+  gap: 0.4rem;
+  padding: 0.54rem 0.92rem;
   border-radius: var(--radius-sm);
   border: 1px solid transparent;
-  font-size: 0.86rem;
+  font-size: 0.85rem;
   font-weight: 600;
   cursor: pointer;
   transition: background 0.15s ease, border-color 0.15s ease, opacity 0.15s ease;
@@ -152,7 +344,7 @@
 }
 
 .btn-primary:hover:not(:disabled) {
-  filter: brightness(1.08);
+  filter: brightness(1.07);
 }
 
 .btn-green {
@@ -161,7 +353,7 @@
 }
 
 .btn-green:hover:not(:disabled) {
-  filter: brightness(1.07);
+  filter: brightness(1.06);
 }
 
 .btn-secondary {
@@ -177,7 +369,6 @@
 .btn-ghost {
   background: transparent;
   color: var(--text-secondary);
-  border-color: transparent;
 }
 
 .btn-ghost:hover:not(:disabled) {
@@ -187,7 +378,7 @@
 
 .btn-danger {
   background: var(--status-danger-bg);
-  color: #fb7185;
+  color: var(--status-danger-text);
 }
 
 .btn-danger:hover:not(:disabled) {
@@ -195,12 +386,12 @@
 }
 
 .btn-sm {
-  padding: 0.36rem 0.68rem;
-  font-size: 0.79rem;
+  padding: 0.36rem 0.66rem;
+  font-size: 0.78rem;
 }
 
 .btn-icon {
-  padding: 0.36rem 0.5rem;
+  padding: 0.36rem 0.48rem;
   min-width: 32px;
 }
 
@@ -214,19 +405,22 @@
 .form-grid {
   display: grid;
   grid-template-columns: 1fr;
-  gap: 0.9rem;
+  gap: 0.85rem;
 }
 
 @media (min-width: 640px) {
   .form-grid.cols-2 {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+  .form-grid.cols-3 {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
 }
 
 .field {
   display: flex;
   flex-direction: column;
-  gap: 0.35rem;
+  gap: 0.32rem;
 }
 
 .field label {
@@ -247,9 +441,9 @@
   background: var(--bg-input);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
-  padding: 0.58rem 0.78rem;
+  padding: 0.56rem 0.76rem;
   color: var(--text-primary);
-  font-size: 0.89rem;
+  font-size: 0.88rem;
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
@@ -262,7 +456,7 @@
 }
 
 .textarea {
-  min-height: 80px;
+  min-height: 76px;
   resize: vertical;
 }
 
@@ -270,7 +464,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.65rem;
+  gap: 0.6rem;
 }
 
 .toolbar .input {
@@ -278,18 +472,18 @@
 }
 
 .toolbar .select {
-  flex: 0 1 175px;
+  flex: 0 1 170px;
 }
 
 .filter-pill {
   display: inline-flex;
   align-items: center;
-  gap: 0.4rem;
-  padding: 0.48rem 0.78rem;
+  gap: 0.38rem;
+  padding: 0.46rem 0.74rem;
   border-radius: var(--radius-sm);
   border: 1px solid var(--border-subtle);
   background: var(--bg-input);
-  font-size: 0.82rem;
+  font-size: 0.81rem;
   color: var(--text-secondary);
   cursor: pointer;
   user-select: none;
@@ -303,23 +497,23 @@
 .tabs {
   display: inline-flex;
   flex-wrap: wrap;
-  gap: 0.3rem;
-  padding: 0.3rem;
+  gap: 0.25rem;
+  padding: 0.26rem;
   border-radius: var(--radius-md);
-  background: var(--bg-surface);
+  background: var(--bg-elevated);
   border: 1px solid var(--border-subtle);
 }
 
 .tab-btn {
   display: inline-flex;
   align-items: center;
-  gap: 0.4rem;
-  padding: 0.46rem 0.85rem;
+  gap: 0.38rem;
+  padding: 0.44rem 0.8rem;
   border-radius: var(--radius-sm);
   border: none;
   background: transparent;
   color: var(--text-secondary);
-  font-size: 0.84rem;
+  font-size: 0.83rem;
   font-weight: 600;
   cursor: pointer;
   transition: background 0.15s ease, color 0.15s ease;
@@ -327,15 +521,15 @@
 
 .tab-btn:hover {
   color: var(--text-primary);
-  background: var(--bg-elevated);
 }
 
 .tab-btn.is-active {
-  background: var(--brand-fire-dim);
+  background: var(--bg-surface);
   color: var(--brand-fire-bright);
+  box-shadow: var(--shadow-sm);
 }
 
-/* Tabelas limpas */
+/* Tabelas */
 .table-wrap {
   width: 100%;
   overflow-x: auto;
@@ -346,13 +540,13 @@
 .data-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 0.86rem;
-  min-width: 680px;
+  font-size: 0.85rem;
+  min-width: 780px;
 }
 
 .data-table th,
 .data-table td {
-  padding: 0.78rem 0.9rem;
+  padding: 0.74rem 0.82rem;
   text-align: left;
   border-bottom: 1px solid var(--border-subtle);
   vertical-align: middle;
@@ -363,11 +557,11 @@
 }
 
 .data-table thead th {
-  background: rgba(255, 255, 255, 0.02);
+  background: var(--bg-elevated);
   color: var(--text-muted);
-  font-size: 0.72rem;
+  font-size: 0.71rem;
   text-transform: uppercase;
-  letter-spacing: 0.05em;
+  letter-spacing: 0.04em;
   font-weight: 700;
   white-space: nowrap;
 }
@@ -381,7 +575,7 @@
   letter-spacing: inherit;
   display: inline-flex;
   align-items: center;
-  gap: 0.3rem;
+  gap: 0.28rem;
   padding: 0;
   cursor: pointer;
 }
@@ -391,11 +585,11 @@
 }
 
 .data-table tbody tr:hover {
-  background: rgba(255, 255, 255, 0.022);
+  background: var(--row-hover);
 }
 
 .data-table tbody tr.row-below-goal {
-  background: rgba(244, 63, 94, 0.055);
+  background: var(--status-danger-bg);
 }
 
 .data-table tbody tr.row-below-goal td:first-child {
@@ -411,7 +605,7 @@
   font-weight: 600;
   display: inline-flex;
   align-items: center;
-  gap: 0.4rem;
+  gap: 0.38rem;
 }
 
 .player-link:hover {
@@ -423,7 +617,7 @@
   width: 100%;
   height: 7px;
   border-radius: var(--radius-full);
-  background: rgba(255, 255, 255, 0.07);
+  background: var(--track-bg);
   overflow: hidden;
 }
 
@@ -439,15 +633,10 @@
   background: var(--bg-elevated);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
-  padding: 1.05rem;
+  padding: 1rem;
   display: flex;
   flex-direction: column;
-  gap: 0.7rem;
-  transition: border-color 0.15s ease;
-}
-
-.deck-card:hover {
-  border-color: var(--border-strong);
+  gap: 0.72rem;
 }
 
 .deck-card.is-voted {
@@ -455,71 +644,22 @@
   box-shadow: inset 0 0 0 1px var(--border-fire);
 }
 
-.plant-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.32rem;
-}
-
-.plant-chip {
-  font-size: 0.74rem;
-  font-weight: 500;
-  padding: 0.18rem 0.52rem;
-  border-radius: 6px;
-  background: rgba(34, 197, 94, 0.09);
-  border: 1px solid rgba(34, 197, 94, 0.18);
-  color: #bbf7d0;
-}
-
-/* Stepper de Fases */
-.phase-pills {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(185px, 1fr));
-  gap: 0.65rem;
-}
-
-.phase-pill {
-  text-align: left;
-  background: var(--bg-surface);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
-  padding: 0.85rem 0.95rem;
-  cursor: pointer;
-  display: flex;
-  flex-direction: column;
-  gap: 0.3rem;
-  transition: border-color 0.15s ease, background 0.15s ease;
-}
-
-.phase-pill:hover {
-  background: var(--bg-elevated);
-}
-
-.phase-pill.is-selected {
-  border-color: var(--brand-green);
-  background: var(--bg-elevated);
-}
-
-.phase-pill.is-live {
-  border-color: var(--border-fire);
-}
-
-/* Countdown discreto e legível */
+/* Countdown */
 .countdown-box {
   display: inline-flex;
   align-items: center;
-  gap: 0.42rem;
-  padding: 0.36rem 0.72rem;
+  gap: 0.4rem;
+  padding: 0.35rem 0.7rem;
   border-radius: var(--radius-sm);
   background: var(--brand-fire-dim);
   border: 1px solid var(--border-fire);
   color: var(--brand-fire-bright);
   font-family: var(--font-mono);
-  font-size: 0.83rem;
+  font-size: 0.82rem;
   font-weight: 700;
 }
 
-/* Lista de Ranking Limpa */
+/* Ranking List */
 .rank-list {
   list-style: none;
   margin: 0;
@@ -534,7 +674,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 0.75rem;
-  padding: 0.68rem 0.85rem;
+  padding: 0.66rem 0.82rem;
   background: var(--bg-elevated);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
@@ -549,7 +689,7 @@
   font-family: var(--font-display);
   font-weight: 800;
   font-size: 0.82rem;
-  background: rgba(255, 255, 255, 0.06);
+  background: var(--track-bg);
   color: var(--text-secondary);
   flex-shrink: 0;
 }
@@ -580,8 +720,8 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 0.75rem;
-  padding: 0.72rem 0.85rem;
+  gap: 0.7rem;
+  padding: 0.7rem 0.82rem;
   background: var(--bg-elevated);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
@@ -602,11 +742,11 @@
 
 /* Alertas e Estados Vazios */
 .alert {
-  padding: 0.85rem 1rem;
+  padding: 0.82rem 0.95rem;
   border-radius: var(--radius-md);
   border: 1px solid var(--border-subtle);
   background: var(--bg-elevated);
-  font-size: 0.88rem;
+  font-size: 0.86rem;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -616,19 +756,19 @@
 
 .alert-warning {
   background: var(--status-warning-bg);
-  border-color: rgba(245, 158, 11, 0.3);
-  color: #fde68a;
+  border-color: rgba(245, 158, 11, 0.32);
+  color: var(--status-warning-text);
 }
 
 .alert-danger {
   background: var(--status-danger-bg);
-  border-color: rgba(244, 63, 94, 0.3);
-  color: #fecdd3;
+  border-color: rgba(244, 63, 94, 0.32);
+  color: var(--status-danger-text);
 }
 
 .empty-state {
   text-align: center;
-  padding: 2rem 1rem;
+  padding: 1.9rem 1rem;
   color: var(--text-secondary);
   display: flex;
   flex-direction: column;
@@ -636,7 +776,6 @@
   gap: 0.5rem;
 }
 
-/* Charts */
 .chart-box {
   position: relative;
   height: 270px;
@@ -664,14 +803,14 @@
 .toast {
   display: flex;
   align-items: center;
-  gap: 0.6rem;
-  padding: 0.75rem 0.9rem;
+  gap: 0.58rem;
+  padding: 0.72rem 0.88rem;
   border-radius: var(--radius-md);
-  background: var(--bg-elevated);
+  background: var(--bg-surface);
   border: 1px solid var(--border-strong);
   box-shadow: var(--shadow-md);
   color: var(--text-primary);
-  font-size: 0.86rem;
+  font-size: 0.85rem;
   animation: toastIn 0.18s ease;
 }
 
@@ -718,7 +857,7 @@
   position: fixed;
   inset: 0;
   z-index: 100;
-  background: rgba(5, 9, 6, 0.78);
+  background: var(--bg-modal-backdrop);
   backdrop-filter: blur(4px);
   display: grid;
   place-items: center;
@@ -731,17 +870,17 @@
 
 .modal-dialog {
   width: 100%;
-  max-width: 540px;
+  max-width: 680px;
   max-height: 90dvh;
   overflow-y: auto;
   background: var(--bg-surface);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-md);
-  padding: 1.25rem;
+  padding: 1.2rem;
   display: flex;
   flex-direction: column;
-  gap: 1rem;
+  gap: 0.95rem;
 }
 
 .modal-header {
@@ -750,7 +889,7 @@
   justify-content: space-between;
   gap: 0.75rem;
   border-bottom: 1px solid var(--border-subtle);
-  padding-bottom: 0.75rem;
+  padding-bottom: 0.7rem;
 }
 
 .modal-footer {
@@ -764,13 +903,52 @@
 .proof-link {
   display: inline-flex;
   align-items: center;
-  gap: 0.28rem;
+  gap: 0.25rem;
   font-size: 0.8rem;
-  color: #7dd3fc;
+  color: var(--status-info-text);
 }
 
 .divider {
   border: none;
   border-top: 1px solid var(--border-subtle);
   margin: 0.65rem 0;
+}
+
+/* Seletor de cartas por custo no Admin */
+.picker-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  gap: 0.45rem;
+  max-height: 220px;
+  overflow-y: auto;
+  padding: 0.45rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-input);
+}
+
+.picker-chip-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.35rem;
+  padding: 0.42rem 0.56rem;
+  border-radius: 7px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-size: 0.77rem;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.picker-chip-btn:hover {
+  border-color: var(--brand-green);
+}
+
+.picker-chip-btn.is-picked {
+  border-color: var(--brand-fire);
+  background: var(--brand-fire-dim);
+  color: var(--brand-fire-bright);
 }

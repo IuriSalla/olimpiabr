@@ -1,0 +1,373 @@
+/**
+ * Página 3 — Painel da Corrida do Clube (substitui "Fases").
+ * Uma aba por chefe (Cap'n Beetlejuice, Queen Wasp, Golden Beetle) com modificador,
+ * "como vencer", decks por tier com 9 cartas agrupadas por custo (3/5/8) e % de votos.
+ */
+
+import { repository } from "../data/repository.js";
+import { EXTREME_CHALLENGE_MULTIPLIERS } from "../data/cardsCatalog.js";
+import {
+  bossMeta,
+  difficultyBadgeClass,
+  difficultyLabel,
+  escapeHtml,
+  formatCountdown,
+  getWeekStatus,
+  tierBadgeClass,
+  tierLabel,
+  weekStatusBadgeClass,
+  weekStatusLabel,
+} from "../utils/sanitize.js";
+import { canVoteInWeek } from "../utils/permissions.js";
+import { renderDeckNineRow } from "../components/cardChip.js";
+import { showToast } from "../components/toast.js";
+import { icon } from "../components/icons.js";
+
+export async function renderRacePage(container, { currentUser, params, refreshApp }) {
+  const ctx = await repository.getDashboardContext();
+  const { weeks, bosses, decks, bossDecks, deckVotes, cardCatalog, currentWeek } = ctx;
+
+  if (weeks.length === 0) {
+    container.innerHTML = `
+      <section class="page-section">
+        <div class="card empty-state">
+          <h2>Nenhuma semana cadastrada</h2>
+          <p class="card-muted">Crie uma semana da Corrida do Clube no painel Admin.</p>
+        </div>
+      </section>
+    `;
+    return;
+  }
+
+  let selectedWeekId = currentWeek ? currentWeek.id : weeks[0].id;
+  let selectedBossKey = params?.bossKey || "capn_beetlejuice";
+  let selectedTier = "all";
+  let timerId = null;
+
+  const deckMap = new Map(decks.map((d) => [d.id, d]));
+  const cardMap = new Map(cardCatalog.map((c) => [c.id, c]));
+
+  function clearTimer() {
+    if (timerId) {
+      clearInterval(timerId);
+      timerId = null;
+    }
+  }
+
+  function renderView() {
+    clearTimer();
+
+    const week = weeks.find((w) => w.id === selectedWeekId) || weeks[0];
+    const weekStatus = getWeekStatus(week);
+    const weekBosses = bosses
+      .filter((b) => b.week_id === week.id)
+      .sort((a, b) => a.order - b.order);
+
+    const activeBoss =
+      weekBosses.find((b) => b.boss_key === selectedBossKey) || weekBosses[0] || null;
+    if (activeBoss) selectedBossKey = activeBoss.boss_key;
+
+    const linkedDecks = activeBoss
+      ? bossDecks
+          .filter((bd) => bd.boss_id === activeBoss.id)
+          .sort((a, b) => a.priority - b.priority)
+          .map((bd) => ({ ...bd, deck: deckMap.get(bd.deck_id) }))
+          .filter((item) => Boolean(item.deck))
+      : [];
+
+    const filteredDecks =
+      selectedTier === "all"
+        ? linkedDecks
+        : linkedDecks.filter((item) => item.deck.tier === selectedTier);
+
+    const bossVotes = activeBoss
+      ? deckVotes.filter((v) => v.boss_id === activeBoss.id)
+      : [];
+    const totalVotes = bossVotes.length;
+    const myVote = currentUser
+      ? bossVotes.find((v) => v.player_id === currentUser.id)
+      : null;
+
+    const userCanVote = canVoteInWeek(currentUser, week);
+    const activeMeta = activeBoss ? bossMeta(activeBoss.boss_key) : null;
+
+    container.innerHTML = `
+      <section class="page-section">
+        <div class="page-header">
+          <div>
+            <div style="display:flex; flex-wrap:wrap; align-items:center; gap:0.45rem; margin-bottom:0.25rem;">
+              <span class="badge ${weekStatusBadgeClass(weekStatus)}">${weekStatusLabel(
+      weekStatus
+    )}</span>
+              ${
+                weekStatus === "active"
+                  ? `<span class="countdown-box" id="race-week-countdown" style="padding:0.2rem 0.55rem; font-size:0.75rem;">${icon(
+                      "clock",
+                      13
+                    )} <span>${formatCountdown(week.end_at)}</span></span>`
+                  : ""
+              }
+            </div>
+            <h1 class="page-title">Corrida do Clube</h1>
+            <p class="page-subtitle">Modificadores semanais, guia de cada chefe e decks 3–5–8 votados pelo clube.</p>
+          </div>
+
+          <div style="min-width:210px;">
+            <label for="race-week-select" class="sr-only">Selecionar semana</label>
+            <select id="race-week-select" class="select">
+              ${weeks
+                .map(
+                  (w) => `
+                <option value="${escapeHtml(w.id)}" ${w.id === week.id ? "selected" : ""}>
+                  ${escapeHtml(w.label)} (${weekStatusLabel(getWeekStatus(w))})
+                </option>
+              `
+                )
+                .join("")}
+            </select>
+          </div>
+        </div>
+
+        <!-- 3 Abas de Chefe -->
+        <div class="tabs" role="tablist" aria-label="Chefes da semana">
+          ${weekBosses
+            .map((b) => {
+              const m = bossMeta(b.boss_key);
+              const isSelected = activeBoss && b.id === activeBoss.id;
+              return `
+              <button
+                type="button"
+                role="tab"
+                aria-selected="${isSelected ? "true" : "false"}"
+                class="tab-btn ${isSelected ? "is-active" : ""}"
+                data-boss-tab="${escapeHtml(b.boss_key)}"
+              >
+                <span aria-hidden="true">${m.emblem}</span>
+                <span>${escapeHtml(m.name)}</span>
+              </button>
+            `;
+            })
+            .join("")}
+        </div>
+
+        ${
+          activeBoss
+            ? `
+          <!-- Cartão do Chefe: Modificador + Como Vencer -->
+          <div class="card card-hero">
+            <div class="card-header" style="margin-bottom:0.65rem;">
+              <div>
+                <span class="badge badge-fire" style="margin-bottom:0.35rem;">Modificador da Semana</span>
+                <h2 style="font-size:1.3rem;">${activeMeta.emblem} ${escapeHtml(
+                activeMeta.name
+              )} — ${escapeHtml(activeBoss.modifier_name)}</h2>
+              </div>
+              <a href="#/player" class="btn btn-primary btn-sm">Lançar minha pontuação</a>
+            </div>
+
+            <div class="modifier-box" style="margin-bottom:0.85rem;">
+              <strong>Regra:</strong> ${escapeHtml(activeBoss.modifier_text)}
+            </div>
+
+            <div style="font-size:0.87rem;">
+              <strong>Como vencer:</strong>
+              <span class="card-muted">${escapeHtml(
+                activeBoss.how_to_win || "Sem guia cadastrado."
+              )}</span>
+            </div>
+
+            <hr class="divider" style="margin:0.9rem 0 0.7rem;" />
+            <div style="display:flex; flex-wrap:wrap; gap:0.4rem;">
+              <span class="badge badge-neutral">Sempre quebre o escudo do chefe</span>
+              <span class="badge badge-neutral">Perder HP do Capitão reduz o multiplicador</span>
+              <span class="badge badge-neutral">Truque da onda 9 para contas mais fracas</span>
+            </div>
+          </div>
+
+          <!-- Decks por Tier -->
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h3 class="card-title">Decks Recomendados (${filteredDecks.length})</h3>
+                <p class="card-muted">${totalVotes} voto${
+              totalVotes === 1 ? "" : "s"
+            } neste chefe · 9 cartas (3 custo 3 · 3 custo 5 · 3 custo 8)</p>
+              </div>
+
+              <div class="tabs" role="tablist" aria-label="Filtrar por tier">
+                ${[
+                  { id: "all", label: "Todos" },
+                  { id: "iniciante", label: "Iniciante" },
+                  { id: "intermediario", label: "Intermediário" },
+                  { id: "avancado", label: "Avançado" },
+                ]
+                  .map(
+                    (t) => `
+                  <button
+                    type="button"
+                    class="tab-btn ${selectedTier === t.id ? "is-active" : ""}"
+                    data-tier-filter="${t.id}"
+                  >${t.label}</button>
+                `
+                  )
+                  .join("")}
+              </div>
+            </div>
+
+            ${
+              filteredDecks.length === 0
+                ? `<div class="empty-state">Nenhum deck encontrado para este filtro.</div>`
+                : `
+              <div style="display:flex; flex-direction:column; gap:1rem;">
+                ${filteredDecks
+                  .map(({ deck, priority }) => {
+                    const count = bossVotes.filter((v) => v.deck_id === deck.id).length;
+                    const pct = totalVotes > 0 ? Math.round((count / totalVotes) * 100) : 0;
+                    const isMyVote = myVote && myVote.deck_id === deck.id;
+
+                    return `
+                    <article class="deck-card ${isMyVote ? "is-voted" : ""}">
+                      <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:flex-start; gap:0.6rem;">
+                        <div>
+                          <div style="display:flex; flex-wrap:wrap; align-items:center; gap:0.4rem; margin-bottom:0.2rem;">
+                            <span class="mono" style="font-size:0.72rem; font-weight:700; color:var(--brand-fire-bright);">#${priority}</span>
+                            <span class="badge ${tierBadgeClass(deck.tier)}">${tierLabel(
+                      deck.tier
+                    )}</span>
+                            <span class="badge ${difficultyBadgeClass(
+                              deck.difficulty
+                            )}">${difficultyLabel(deck.difficulty)}</span>
+                          </div>
+                          <h4 style="font-size:1.08rem;">${escapeHtml(deck.name)}</h4>
+                        </div>
+
+                        ${
+                          userCanVote
+                            ? `
+                          <button
+                            type="button"
+                            class="btn btn-sm ${isMyVote ? "btn-green" : "btn-secondary"}"
+                            data-vote-deck="${escapeHtml(deck.id)}"
+                          >
+                            ${
+                              isMyVote
+                                ? `${icon("check", 14)} Seu voto`
+                                : myVote
+                                ? "Trocar voto"
+                                : "Votar que usei"
+                            }
+                          </button>
+                        `
+                            : isMyVote
+                            ? `<span class="badge badge-green">${icon("check", 12)} Seu voto</span>`
+                            : ""
+                        }
+                      </div>
+
+                      <!-- 9 cartas agrupadas por custo (3 / 5 / 8) -->
+                      ${renderDeckNineRow(deck, cardMap)}
+
+                      <div class="grid-2" style="gap:0.75rem;">
+                        <p style="font-size:0.84rem;">
+                          <strong>Estratégia:</strong>
+                          <span class="card-muted">${escapeHtml(deck.strategy)}</span>
+                        </p>
+                        <p style="font-size:0.84rem;">
+                          <strong>Como jogar:</strong>
+                          <span class="card-muted">${escapeHtml(deck.how_to_play || "—")}</span>
+                        </p>
+                      </div>
+
+                      <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:0.75rem; padding-top:0.25rem;">
+                        <span class="card-muted" style="font-size:0.76rem;">
+                          ${deck.author ? `Autor: ${escapeHtml(deck.author)}` : ""}
+                          ${deck.source_note ? ` · ${escapeHtml(deck.source_note)}` : ""}
+                        </span>
+
+                        <div style="min-width:190px; flex:0 1 240px;">
+                          <div style="display:flex; justify-content:space-between; font-size:0.76rem; margin-bottom:0.25rem;">
+                            <span class="card-muted">Uso votado</span>
+                            <strong class="mono">${pct}% (${count})</strong>
+                          </div>
+                          <div class="progress-track">
+                            <div class="progress-fill" style="width:${pct}%;"></div>
+                          </div>
+                        </div>
+                      </div>
+                    </article>
+                  `;
+                  })
+                  .join("")}
+              </div>
+            `
+            }
+          </div>
+
+          <!-- Referência compacta (Extreme Challenge à parte) -->
+          <details class="card" style="padding:0.9rem 1.15rem;">
+            <summary style="cursor:pointer; font-weight:700; font-size:0.88rem; color:var(--text-secondary);">
+              Referência rápida: multiplicadores do Extreme Challenge (modo à parte, Dificuldades 1–12)
+            </summary>
+            <div style="display:flex; flex-wrap:wrap; gap:0.4rem; margin-top:0.75rem;">
+              ${EXTREME_CHALLENGE_MULTIPLIERS.map(
+                (mult, i) =>
+                  `<span class="badge badge-neutral mono">D${i + 1}: ${mult}%</span>`
+              ).join("")}
+            </div>
+          </details>
+        `
+            : ""
+        }
+      </section>
+    `;
+
+    container.querySelector("#race-week-select")?.addEventListener("change", (e) => {
+      selectedWeekId = e.target.value;
+      renderView();
+    });
+
+    container.querySelectorAll("[data-boss-tab]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        selectedBossKey = btn.dataset.bossTab;
+        renderView();
+      });
+    });
+
+    container.querySelectorAll("[data-tier-filter]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        selectedTier = btn.dataset.tierFilter;
+        renderView();
+      });
+    });
+
+    container.querySelectorAll("[data-vote-deck]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        if (!currentUser || !activeBoss) return;
+        try {
+          await repository.castVote({
+            player_id: currentUser.id,
+            boss_id: activeBoss.id,
+            deck_id: btn.dataset.voteDeck,
+          });
+          showToast("Voto salvo para este chefe.", "success");
+          await refreshApp();
+        } catch (err) {
+          showToast(err.message || "Erro ao registrar voto.", "error");
+        }
+      });
+    });
+
+    if (weekStatus === "active") {
+      timerId = setInterval(() => {
+        const span = document.querySelector("#race-week-countdown span");
+        if (span) span.textContent = formatCountdown(week.end_at);
+      }, 1000);
+    }
+  }
+
+  renderView();
+
+  return () => {
+    clearTimer();
+  };
+}

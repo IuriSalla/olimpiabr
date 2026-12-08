@@ -1,103 +1,141 @@
 -- ============================================================================
--- Olímpia BR — Plants On Fire
--- Schema PostgreSQL + Políticas RLS prontas para o Supabase
+-- Olímpia BR — Plants on Fire (Corrida de Pontos do Clube)
+-- Schema PostgreSQL revisado + Políticas RLS para Supabase
 -- ============================================================================
--- Execute este script no SQL Editor do projeto Supabase ("olimpiabr").
+-- Observação: se você já executou a versão anterior (wars/phases), pode
+-- remover as tabelas antigas antes ou rodar este script em um schema limpo.
 
--- 1. Extensão para UUIDs
 create extension if not exists "pgcrypto";
 
--- 2. Tabelas principais
+-- 1. Configurações do Clube (campos ajustáveis pela liderança)
+create table if not exists public.club_settings (
+  id integer primary key default 1 check (id = 1),
+  club_name text not null default 'Olímpia BR',
+  member_limit integer not null default 50 check (member_limit >= 1),
+  attempts_per_boss integer not null default 3 check (attempts_per_boss >= 1),
+  default_min_week_points_k numeric(8,1) not null default 150 check (default_min_week_points_k >= 0),
+  ranking_rule_note text not null default 'Soma da melhor pontuação aprovada de cada membro nos 3 chefes da semana.'
+);
+
+insert into public.club_settings (id) values (1) on conflict (id) do nothing;
+
+-- 2. Jogadores (com Power % da conta e troféus)
 create table if not exists public.players (
   id uuid primary key default gen_random_uuid(),
   auth_user_id uuid unique references auth.users(id) on delete set null,
   nickname text not null unique,
   role text not null default 'membro' check (role in ('lider', 'co_lider', 'membro')),
-  level integer not null default 1 check (level >= 1),
-  trophies integer not null default 0 check (trophies >= 0),
+  trophies integer not null default 550 check (trophies >= 0),
+  account_power_pct integer not null default 200 check (account_power_pct >= 100),
   active boolean not null default true,
   created_at timestamptz not null default now()
 );
 
-create table if not exists public.wars (
-  id uuid primary key default gen_random_uuid(),
+-- 3. Catálogo oficial de cartas (79 cartas + suporte a variantes I/II/III)
+create table if not exists public.card_catalog (
+  id text primary key,
   name text not null,
+  name_pt text not null,
+  cost integer not null check (cost in (3, 5, 8)),
+  rarity text not null check (rarity in ('R', 'E', 'L')),
+  tags text[] not null default '{}',
+  ability_text text not null default '',
+  base_card_id text references public.card_catalog(id) on delete set null,
+  variant text check (variant is null or variant in ('I', 'II', 'III')),
+  image_url text
+);
+
+-- 4. Níveis das cartas-chave por jogador (opcional, níveis 7–12+)
+create table if not exists public.player_cards (
+  player_id uuid not null references public.players(id) on delete cascade,
+  card_id text not null references public.card_catalog(id) on delete cascade,
+  level integer not null default 7 check (level >= 1),
+  primary key (player_id, card_id)
+);
+
+-- 5. Semanas da Corrida do Clube (terça a terça)
+create table if not exists public.weeks (
+  id uuid primary key default gen_random_uuid(),
+  label text not null,
   start_at timestamptz not null,
   end_at timestamptz not null,
   status text not null default 'upcoming' check (status in ('upcoming', 'active', 'finished')),
-  min_points_goal integer not null default 2500 check (min_points_goal >= 0),
+  min_points_k numeric(8,1) not null default 150 check (min_points_k >= 0),
   created_at timestamptz not null default now(),
   check (end_at > start_at)
 );
 
-create table if not exists public.phases (
+-- 6. 3 Chefes fixos por semana com modificador semanal e guia "como vencer"
+create table if not exists public.bosses (
   id uuid primary key default gen_random_uuid(),
-  war_id uuid not null references public.wars(id) on delete cascade,
-  name text not null,
-  "order" integer not null check ("order" >= 1),
-  start_at timestamptz not null,
-  end_at timestamptz not null,
-  objective text not null default '',
-  check (end_at > start_at),
-  unique (war_id, "order")
+  week_id uuid not null references public.weeks(id) on delete cascade,
+  boss_key text not null check (boss_key in ('capn_beetlejuice', 'queen_wasp', 'golden_beetle')),
+  modifier_name text not null,
+  modifier_text text not null,
+  how_to_win text not null default '',
+  "order" integer not null check ("order" between 1 and 3),
+  unique (week_id, boss_key)
 );
 
+-- 7. Decks 3–5–8 (exatamente 3 cartas de cada custo)
 create table if not exists public.decks (
   id uuid primary key default gen_random_uuid(),
   name text not null,
-  cards text[] not null default '{}',
+  tier text not null default 'intermediario' check (tier in ('iniciante', 'intermediario', 'avancado')),
+  cards_cost3 text[] not null check (cardinality(cards_cost3) = 3),
+  cards_cost5 text[] not null check (cardinality(cards_cost5) = 3),
+  cards_cost8 text[] not null check (cardinality(cards_cost8) = 3),
   strategy text not null default '',
-  notes text not null default '',
+  how_to_play text not null default '',
   difficulty text not null default 'medio' check (difficulty in ('facil', 'medio', 'dificil')),
+  source_note text not null default '',
+  author text not null default '',
   created_at timestamptz not null default now()
 );
 
-create table if not exists public.phase_decks (
+-- 8. Vínculo Deck <-> Chefe com prioridade
+create table if not exists public.boss_decks (
   id uuid primary key default gen_random_uuid(),
-  phase_id uuid not null references public.phases(id) on delete cascade,
+  boss_id uuid not null references public.bosses(id) on delete cascade,
   deck_id uuid not null references public.decks(id) on delete cascade,
   priority integer not null default 1 check (priority >= 1),
-  unique (phase_id, deck_id)
+  unique (boss_id, deck_id)
 );
 
+-- 9. Lançamentos de pontuação (em K) por chefe
 create table if not exists public.score_entries (
   id uuid primary key default gen_random_uuid(),
   player_id uuid not null references public.players(id) on delete cascade,
-  phase_id uuid not null references public.phases(id) on delete cascade,
-  points integer not null check (points >= 0),
+  boss_id uuid not null references public.bosses(id) on delete cascade,
+  points_k numeric(8,1) not null check (points_k >= 0),
+  deck_id uuid references public.decks(id) on delete set null,
+  hp_lost_note text not null default '',
   note text not null default '',
-  proof_url text,
+  screenshot_url text,
   status text not null default 'pending' check (status in ('pending', 'approved', 'rejected')),
   created_at timestamptz not null default now(),
   reviewed_by uuid references public.players(id) on delete set null
 );
 
+-- 10. Votos de deck (1 voto por jogador por chefe)
 create table if not exists public.deck_votes (
   id uuid primary key default gen_random_uuid(),
   player_id uuid not null references public.players(id) on delete cascade,
-  phase_id uuid not null references public.phases(id) on delete cascade,
+  boss_id uuid not null references public.bosses(id) on delete cascade,
   deck_id uuid not null references public.decks(id) on delete cascade,
   created_at timestamptz not null default now(),
-  unique (player_id, phase_id)
+  unique (player_id, boss_id)
 );
 
-create table if not exists public.player_trophy_history (
-  id uuid primary key default gen_random_uuid(),
-  player_id uuid not null references public.players(id) on delete cascade,
-  label text not null,
-  trophies integer not null check (trophies >= 0),
-  recorded_at timestamptz not null default now()
-);
-
--- Índices úteis para performance das consultas da UI
-create index if not exists idx_phases_war_id on public.phases(war_id);
-create index if not exists idx_phase_decks_phase_id on public.phase_decks(phase_id);
-create index if not exists idx_score_entries_player_phase on public.score_entries(player_id, phase_id);
+-- Índices
+create index if not exists idx_bosses_week_id on public.bosses(week_id);
+create index if not exists idx_boss_decks_boss_id on public.boss_decks(boss_id);
+create index if not exists idx_score_entries_player_boss on public.score_entries(player_id, boss_id);
 create index if not exists idx_score_entries_status on public.score_entries(status);
-create index if not exists idx_deck_votes_phase_id on public.deck_votes(phase_id);
+create index if not exists idx_deck_votes_boss_id on public.deck_votes(boss_id);
 
 -- ============================================================================
--- 3. Funções auxiliares de segurança (usadas nas políticas RLS)
+-- Funções auxiliares de segurança (RLS)
 -- ============================================================================
 create or replace function public.current_player_id()
 returns uuid
@@ -109,7 +147,7 @@ as $$
   select id from public.players where auth_user_id = auth.uid() and active = true limit 1;
 $$;
 
-create or replace function public.is_clan_admin()
+create or replace function public.is_club_admin()
 returns boolean
 language sql
 stable
@@ -126,115 +164,106 @@ as $$
 $$;
 
 -- ============================================================================
--- 4. Row Level Security (RLS)
+-- Row Level Security (RLS)
 -- ============================================================================
+alter table public.club_settings enable row level security;
 alter table public.players enable row level security;
-alter table public.wars enable row level security;
-alter table public.phases enable row level security;
+alter table public.card_catalog enable row level security;
+alter table public.player_cards enable row level security;
+alter table public.weeks enable row level security;
+alter table public.bosses enable row level security;
 alter table public.decks enable row level security;
-alter table public.phase_decks enable row level security;
+alter table public.boss_decks enable row level security;
 alter table public.score_entries enable row level security;
 alter table public.deck_votes enable row level security;
-alter table public.player_trophy_history enable row level security;
 
--- Leitura pública (ou restrinja a `to authenticated` caso queira o site fechado para login)
-create policy "Leitura de players" on public.players for select using (true);
-create policy "Leitura de wars" on public.wars for select using (true);
-create policy "Leitura de phases" on public.phases for select using (true);
-create policy "Leitura de decks" on public.decks for select using (true);
-create policy "Leitura de phase_decks" on public.phase_decks for select using (true);
-create policy "Leitura de score_entries" on public.score_entries for select using (true);
-create policy "Leitura de deck_votes" on public.deck_votes for select using (true);
-create policy "Leitura de player_trophy_history" on public.player_trophy_history for select using (true);
+-- Leitura pública (ou restrinja a `to authenticated` para fechar o painel com login)
+create policy "Leitura club_settings" on public.club_settings for select using (true);
+create policy "Leitura players" on public.players for select using (true);
+create policy "Leitura card_catalog" on public.card_catalog for select using (true);
+create policy "Leitura player_cards" on public.player_cards for select using (true);
+create policy "Leitura weeks" on public.weeks for select using (true);
+create policy "Leitura bosses" on public.bosses for select using (true);
+create policy "Leitura decks" on public.decks for select using (true);
+create policy "Leitura boss_decks" on public.boss_decks for select using (true);
+create policy "Leitura score_entries" on public.score_entries for select using (true);
+create policy "Leitura deck_votes" on public.deck_votes for select using (true);
 
--- Escrita administrativa (apenas Líder e Co-líder)
-create policy "Admins gerenciam players"
-  on public.players for all
-  to authenticated
-  using (public.is_clan_admin())
-  with check (public.is_clan_admin());
+-- Escrita administrativa (Líder / Co-líder)
+create policy "Admins gerenciam club_settings" on public.club_settings for all to authenticated
+  using (public.is_club_admin()) with check (public.is_club_admin());
+create policy "Admins gerenciam players" on public.players for all to authenticated
+  using (public.is_club_admin()) with check (public.is_club_admin());
+create policy "Admins gerenciam card_catalog" on public.card_catalog for all to authenticated
+  using (public.is_club_admin()) with check (public.is_club_admin());
+create policy "Admins gerenciam weeks" on public.weeks for all to authenticated
+  using (public.is_club_admin()) with check (public.is_club_admin());
+create policy "Admins gerenciam bosses" on public.bosses for all to authenticated
+  using (public.is_club_admin()) with check (public.is_club_admin());
+create policy "Admins gerenciam decks" on public.decks for all to authenticated
+  using (public.is_club_admin()) with check (public.is_club_admin());
+create policy "Admins gerenciam boss_decks" on public.boss_decks for all to authenticated
+  using (public.is_club_admin()) with check (public.is_club_admin());
 
-create policy "Admins gerenciam wars"
-  on public.wars for all
-  to authenticated
-  using (public.is_clan_admin())
-  with check (public.is_clan_admin());
+-- Jogador gerencia suas próprias cartas-chave
+create policy "Jogador gerencia proprias cartas" on public.player_cards for all to authenticated
+  using (player_id = public.current_player_id() or public.is_club_admin())
+  with check (player_id = public.current_player_id() or public.is_club_admin());
 
-create policy "Admins gerenciam phases"
-  on public.phases for all
-  to authenticated
-  using (public.is_clan_admin())
-  with check (public.is_clan_admin());
-
-create policy "Admins gerenciam decks"
-  on public.decks for all
-  to authenticated
-  using (public.is_clan_admin())
-  with check (public.is_clan_admin());
-
-create policy "Admins gerenciam phase_decks"
-  on public.phase_decks for all
-  to authenticated
-  using (public.is_clan_admin())
-  with check (public.is_clan_admin());
-
-create policy "Admins gerenciam historico de trofeus"
-  on public.player_trophy_history for all
-  to authenticated
-  using (public.is_clan_admin())
-  with check (public.is_clan_admin());
-
--- Pontuações: jogador envia apenas a própria como 'pending'; admin aprova/edita/rejeita
+-- Pontuações: jogador envia apenas a própria como 'pending'; admins revisam tudo
 create policy "Jogador envia propria pontuacao pendente"
-  on public.score_entries for insert
-  to authenticated
+  on public.score_entries for insert to authenticated
   with check (
     player_id = public.current_player_id()
     and status = 'pending'
     and reviewed_by is null
   );
 
-create policy "Jogador edita propria pontuacao enquanto pendente"
-  on public.score_entries for update
-  to authenticated
+create policy "Jogador edita propria pontuacao pendente"
+  on public.score_entries for update to authenticated
   using (player_id = public.current_player_id() and status = 'pending')
   with check (player_id = public.current_player_id() and status = 'pending');
 
-create policy "Admins revisam qualquer pontuacao"
-  on public.score_entries for all
-  to authenticated
-  using (public.is_clan_admin())
-  with check (public.is_clan_admin());
+create policy "Admins revisam score_entries"
+  on public.score_entries for all to authenticated
+  using (public.is_club_admin()) with check (public.is_club_admin());
 
--- Votos de decks: jogador só cria/altera o próprio voto ENQUANTO a fase estiver ativa
-create policy "Jogador vota em fase ativa"
-  on public.deck_votes for insert
-  to authenticated
+-- Votos de deck: 1 por jogador por chefe, editável apenas enquanto a semana estiver ativa
+create policy "Jogador vota em semana ativa"
+  on public.deck_votes for insert to authenticated
   with check (
     player_id = public.current_player_id()
     and exists (
-      select 1 from public.phases ph
-      where ph.id = phase_id
-        and now() between ph.start_at and ph.end_at
+      select 1
+      from public.bosses b
+      join public.weeks w on w.id = b.week_id
+      where b.id = boss_id
+        and w.status = 'active'
+        and now() between w.start_at and w.end_at
     )
   );
 
-create policy "Jogador altera proprio voto em fase ativa"
-  on public.deck_votes for update
-  to authenticated
+create policy "Jogador altera proprio voto em semana ativa"
+  on public.deck_votes for update to authenticated
   using (
     player_id = public.current_player_id()
     and exists (
-      select 1 from public.phases ph
-      where ph.id = phase_id
-        and now() between ph.start_at and ph.end_at
+      select 1
+      from public.bosses b
+      join public.weeks w on w.id = b.week_id
+      where b.id = boss_id
+        and w.status = 'active'
+        and now() between w.start_at and w.end_at
     )
   )
   with check (
     player_id = public.current_player_id()
     and exists (
-      select 1 from public.phases ph
-      where ph.id = phase_id
-        and now() between ph.start_at and ph.end_at
+      select 1
+      from public.bosses b
+      join public.weeks w on w.id = b.week_id
+      where b.id = boss_id
+        and w.status = 'active'
+        and now() between w.start_at and w.end_at
     )
   );

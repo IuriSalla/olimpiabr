@@ -1,437 +1,487 @@
 /**
- * Dados iniciais de demonstração (seed) para o clã Olímpia BR — Plants On Fire.
+ * Seed realista do clube Olímpia BR — Plants on Fire (Corrida de Pontos do Clube).
  *
  * Contém:
- * - 20 jogadores (1 líder, 3 co-líderes, 16 membros; sendo 1 inativo)
- * - 2 guerras (1 encerrada e 1 ativa), cada uma com 4 fases
- * - 8 decks recomendados com plantas/cartas realistas
- * - Vínculos phase_decks priorizados
- * - Pontuações (aprovadas, pendentes para teste de aprovação e 1 rejeitada)
- * - Votos de deck (unique player_id + phase_id)
- * - Histórico leve de troféus para os gráficos de evolução
- *
- * As datas são calculadas relativamente ao momento da inicialização para que
- * a Guerra #12 tenha sempre uma fase ATIVA com contagem regressiva funcionando.
+ * - Catálogo oficial de 79 cartas (`INITIAL_CARD_CATALOG`)
+ * - 20 jogadores (3 admins base com acesso igual + 17 membros; 1 inativo)
+ * - Níveis de cartas-chave (`player_cards`) para jogadores de exemplo
+ * - 3 semanas (ciclo terça a terça), 3 chefes fixos por semana (9 chefes)
+ * - 6 decks reais (2 por chefe) validados estritamente em 3+3+3 cartas do catálogo
+ * - Pontuações em K (41K–135K por chefe; aprovadas, 5 pendentes e 1 rejeitada)
+ * - Votos de deck (`unique(player_id, boss_id)`)
  */
 
-function offsetHours(hoursFromNow) {
-  return new Date(Date.now() + hoursFromNow * 3600 * 1000).toISOString();
+import { INITIAL_CARD_CATALOG } from "./cardsCatalog.js";
+
+/**
+ * Calcula a última terça-feira às 09:00 (horário de virada semanal) para manter
+ * a semana ativa sempre válida com contagem regressiva até a próxima terça.
+ */
+function getCurrentCycleStartMs() {
+  const now = new Date();
+  const day = now.getDay(); // 0=Dom, 1=Seg, 2=Ter...
+  const daysSinceTuesday = (day + 5) % 7;
+  const start = new Date(now);
+  start.setDate(now.getDate() - daysSinceTuesday);
+  start.setHours(9, 0, 0, 0);
+  if (start.getTime() > now.getTime()) {
+    start.setDate(start.getDate() - 7);
+  }
+  return start.getTime();
 }
 
-function offsetDays(daysFromNow) {
-  return offsetHours(daysFromNow * 24);
+function isoOffsetDays(baseMs, days) {
+  return new Date(baseMs + days * 86400 * 1000).toISOString();
+}
+
+function isoOffsetHoursFromNow(hours) {
+  return new Date(Date.now() + hours * 3600 * 1000).toISOString();
 }
 
 export function createSeedData() {
-  // 3 usuários base do painel Admin com o mesmo nível de acesso (role: 'lider')
-  // + 17 membros comuns (total de 20 jogadores)
+  const cycleStart = getCurrentCycleStartMs();
+  const fmtDM = (iso) => {
+    const d = new Date(iso);
+    return `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}`;
+  };
+
+  // 20 jogadores: 3 admins base de mesmo nível ('lider') + 17 membros
   const players = [
-    { id: "pl_01", nickname: "IuriSalla", role: "lider", level: 48, trophies: 6840, active: true, created_at: offsetDays(-180) },
-    { id: "pl_02", nickname: "Admin_02", role: "lider", level: 46, trophies: 6520, active: true, created_at: offsetDays(-170) },
-    { id: "pl_03", nickname: "Admin_03", role: "lider", level: 45, trophies: 6390, active: true, created_at: offsetDays(-165) },
-    { id: "pl_04", nickname: "Solaris_POF", role: "membro", level: 44, trophies: 6180, active: true, created_at: offsetDays(-155) },
-    { id: "pl_05", nickname: "BrasaVerde", role: "membro", level: 43, trophies: 5990, active: true, created_at: offsetDays(-140) },
-    { id: "pl_06", nickname: "CactoNinja", role: "membro", level: 42, trophies: 5840, active: true, created_at: offsetDays(-132) },
-    { id: "pl_07", nickname: "TomateFeroz", role: "membro", level: 41, trophies: 5710, active: true, created_at: offsetDays(-128) },
-    { id: "pl_08", nickname: "MilhoTatico", role: "membro", level: 40, trophies: 5560, active: true, created_at: offsetDays(-120) },
-    { id: "pl_09", nickname: "DonaGirassol", role: "membro", level: 40, trophies: 5480, active: true, created_at: offsetDays(-115) },
-    { id: "pl_10", nickname: "VulcaoJardim", role: "membro", level: 39, trophies: 5310, active: true, created_at: offsetDays(-105) },
-    { id: "pl_11", nickname: "CogumeloX", role: "membro", level: 38, trophies: 5120, active: true, created_at: offsetDays(-98) },
-    { id: "pl_12", nickname: "VinhaSombria", role: "membro", level: 38, trophies: 4990, active: true, created_at: offsetDays(-92) },
-    { id: "pl_13", nickname: "BambuGuard", role: "membro", level: 37, trophies: 4860, active: true, created_at: offsetDays(-85) },
-    { id: "pl_14", nickname: "ErvilhaCrit", role: "membro", level: 36, trophies: 4720, active: true, created_at: offsetDays(-76) },
-    { id: "pl_15", nickname: "SementeAlfa", role: "membro", level: 35, trophies: 4590, active: true, created_at: offsetDays(-68) },
-    { id: "pl_16", nickname: "FogoNoVaso", role: "membro", level: 34, trophies: 4410, active: true, created_at: offsetDays(-60) },
-    { id: "pl_17", nickname: "BrotinhoOP", role: "membro", level: 33, trophies: 4230, active: true, created_at: offsetDays(-52) },
-    { id: "pl_18", nickname: "NozBlindada", role: "membro", level: 32, trophies: 4080, active: true, created_at: offsetDays(-45) },
-    { id: "pl_19", nickname: "FolhaAfiada", role: "membro", level: 31, trophies: 3890, active: true, created_at: offsetDays(-38) },
-    { id: "pl_20", nickname: "JardineiroAFK", role: "membro", level: 29, trophies: 3610, active: false, created_at: offsetDays(-90) },
+    { id: "pl_01", nickname: "IuriSalla", role: "lider", trophies: 2480, account_power_pct: 485, active: true, created_at: isoOffsetDays(cycleStart, -150) },
+    { id: "pl_02", nickname: "Admin_02", role: "lider", trophies: 2310, account_power_pct: 460, active: true, created_at: isoOffsetDays(cycleStart, -145) },
+    { id: "pl_03", nickname: "Admin_03", role: "lider", trophies: 2190, account_power_pct: 435, active: true, created_at: isoOffsetDays(cycleStart, -140) },
+    { id: "pl_04", nickname: "Solaris_POF", role: "membro", trophies: 1980, account_power_pct: 410, active: true, created_at: isoOffsetDays(cycleStart, -130) },
+    { id: "pl_05", nickname: "BrasaVerde", role: "membro", trophies: 1840, account_power_pct: 390, active: true, created_at: isoOffsetDays(cycleStart, -120) },
+    { id: "pl_06", nickname: "ChomperBR", role: "membro", trophies: 1720, account_power_pct: 375, active: true, created_at: isoOffsetDays(cycleStart, -112) },
+    { id: "pl_07", nickname: "TomateFeroz", role: "membro", trophies: 1610, account_power_pct: 360, active: true, created_at: isoOffsetDays(cycleStart, -105) },
+    { id: "pl_08", nickname: "GuacaMaster", role: "membro", trophies: 1490, account_power_pct: 350, active: true, created_at: isoOffsetDays(cycleStart, -98) },
+    { id: "pl_09", nickname: "DonaGirassol", role: "membro", trophies: 1380, account_power_pct: 340, active: true, created_at: isoOffsetDays(cycleStart, -92) },
+    { id: "pl_10", nickname: "VulcaoJardim", role: "membro", trophies: 1260, account_power_pct: 325, active: true, created_at: isoOffsetDays(cycleStart, -86) },
+    { id: "pl_11", nickname: "ShroomuraiX", role: "membro", trophies: 1150, account_power_pct: 310, active: true, created_at: isoOffsetDays(cycleStart, -80) },
+    { id: "pl_12", nickname: "OrchidSombra", role: "membro", trophies: 1040, account_power_pct: 295, active: true, created_at: isoOffsetDays(cycleStart, -74) },
+    { id: "pl_13", nickname: "MelonCrit", role: "membro", trophies: 940, account_power_pct: 280, active: true, created_at: isoOffsetDays(cycleStart, -68) },
+    { id: "pl_14", nickname: "SuncoinKing", role: "membro", trophies: 860, account_power_pct: 265, active: true, created_at: isoOffsetDays(cycleStart, -60) },
+    { id: "pl_15", nickname: "BrocLoko", role: "membro", trophies: 780, account_power_pct: 250, active: true, created_at: isoOffsetDays(cycleStart, -52) },
+    { id: "pl_16", nickname: "FogoNoGrid", role: "membro", trophies: 710, account_power_pct: 235, active: true, created_at: isoOffsetDays(cycleStart, -46) },
+    { id: "pl_17", nickname: "BrotinhoOP", role: "membro", trophies: 640, account_power_pct: 215, active: true, created_at: isoOffsetDays(cycleStart, -38) },
+    { id: "pl_18", nickname: "SpudEconomia", role: "membro", trophies: 580, account_power_pct: 195, active: true, created_at: isoOffsetDays(cycleStart, -30) },
+    { id: "pl_19", nickname: "FolhaAfiada", role: "membro", trophies: 555, account_power_pct: 180, active: true, created_at: isoOffsetDays(cycleStart, -22) },
+    { id: "pl_20", nickname: "JardineiroAFK", role: "membro", trophies: 420, account_power_pct: 165, active: false, created_at: isoOffsetDays(cycleStart, -70) },
   ];
 
-  const wars = [
+  // Níveis opcionais de cartas-chave (níveis comuns 7 a 12)
+  const player_cards = [
+    { player_id: "pl_01", card_id: "c5_chomper", level: 12 },
+    { player_id: "pl_01", card_id: "c8_archmandrake", level: 11 },
+    { player_id: "pl_01", card_id: "c8_cashew_sage", level: 11 },
+    { player_id: "pl_01", card_id: "c8_muscle_melon", level: 12 },
+    { player_id: "pl_02", card_id: "c5_chomper", level: 11 },
+    { player_id: "pl_02", card_id: "c5_broc_presley", level: 11 },
+    { player_id: "pl_02", card_id: "c8_shamaness", level: 10 },
+    { player_id: "pl_03", card_id: "c3_guaca_sage", level: 11 },
+    { player_id: "pl_03", card_id: "c5_prof_nutter", level: 10 },
+    { player_id: "pl_03", card_id: "c8_muscle_melon", level: 11 },
+    { player_id: "pl_04", card_id: "c5_orange_bros", level: 10 },
+    { player_id: "pl_04", card_id: "c8_chuckleberry", level: 9 },
+  ];
+
+  // 3 Semanas (terça a terça)
+  const w1Start = isoOffsetDays(cycleStart, -14);
+  const w1End = isoOffsetDays(cycleStart, -7);
+  const w2Start = isoOffsetDays(cycleStart, -7);
+  const w2End = isoOffsetDays(cycleStart, 0);
+  const w3Start = isoOffsetDays(cycleStart, 0);
+  const w3End = isoOffsetDays(cycleStart, 7);
+
+  const weeks = [
     {
-      id: "war_11",
-      name: "Guerra #11 — Cinzas do Jardim",
-      start_at: offsetDays(-20),
-      end_at: offsetDays(-8),
+      id: "wk_01",
+      label: `Semana ${fmtDM(w1Start)}–${fmtDM(w1End)}`,
+      start_at: w1Start,
+      end_at: w1End,
       status: "finished",
-      min_points_goal: 2400,
+      min_points_k: 140,
     },
     {
-      id: "war_12",
-      name: "Guerra #12 — Colheita Flamejante",
-      start_at: offsetDays(-5),
-      end_at: offsetDays(4),
+      id: "wk_02",
+      label: `Semana ${fmtDM(w2Start)}–${fmtDM(w2End)}`,
+      start_at: w2Start,
+      end_at: w2End,
+      status: "finished",
+      min_points_k: 145,
+    },
+    {
+      id: "wk_03",
+      label: `Semana ${fmtDM(w3Start)}–${fmtDM(w3End)}`,
+      start_at: w3Start,
+      end_at: w3End,
       status: "active",
-      min_points_goal: 2500,
+      min_points_k: 150,
     },
   ];
 
-  const phases = [
-    // Guerra #11 (todas encerradas)
+  // 3 Chefes fixos por semana (9 chefes)
+  const bosses = [
+    // Semana 1
     {
-      id: "ph_11_1",
-      war_id: "war_11",
-      name: "Fase 1 — Abertura da Estufa",
+      id: "bs_w1_1",
+      week_id: "wk_01",
+      boss_key: "capn_beetlejuice",
+      modifier_name: "Suncoin Surge",
+      modifier_text: "Cada atualização da loja na rodada de chefe concede +2 Suncoins bônus no próximo turno.",
+      how_to_win: "Acumule economia nas rodadas 1–3, quebre o escudo do chefe sempre e proteja a vida do Capitão.",
       order: 1,
-      start_at: offsetDays(-20),
-      end_at: offsetDays(-17),
-      objective: "Garantir vitórias rápidas no PvP para abrir vantagem inicial e somar 600+ pts por membro.",
     },
     {
-      id: "ph_11_2",
-      war_id: "war_11",
-      name: "Fase 2 — Enxame de Pragas",
+      id: "bs_w1_2",
+      week_id: "wk_01",
+      boss_key: "queen_wasp",
+      modifier_name: "Royal Swarm",
+      modifier_text: "Inimigos invocados ganham +25% de velocidade; quebrar o escudo atordoa a colmeia por 2s.",
+      how_to_win: "Priorize dano em área e controle para não perder vida do Capitão nas ondas 6 e 9.",
       order: 2,
-      start_at: offsetDays(-17),
-      end_at: offsetDays(-14),
-      objective: "Controlar ondas densas com dano em área e lentidão sem perder torres centrais.",
     },
     {
-      id: "ph_11_3",
-      war_id: "war_11",
-      name: "Fase 3 — Chefe Raiz Ancestral",
+      id: "bs_w1_3",
+      week_id: "wk_01",
+      boss_key: "golden_beetle",
+      modifier_name: "Gilded Armor",
+      modifier_text: "O chefe inicia com +30% de escudo extra; cada Promoção ★ reduz a armadura inimiga.",
+      how_to_win: "Ative promoções rápidas na onda 6 e segure o truque da onda 9 se o Power da conta for abaixo de 250%.",
       order: 3,
-      start_at: offsetDays(-14),
-      end_at: offsetDays(-11),
-      objective: "Maximizar DPS de alvo único nas janelas de vulnerabilidade do chefe.",
-    },
-    {
-      id: "ph_11_4",
-      war_id: "war_11",
-      name: "Fase 4 — Final das Cinzas",
-      order: 4,
-      start_at: offsetDays(-11),
-      end_at: offsetDays(-8),
-      objective: "Consolidar a liderança do clã e bater a meta individual de 2.400 pontos.",
     },
 
-    // Guerra #12 (Fase 1 e 2 encerradas, Fase 3 ATIVA agora, Fase 4 próxima)
+    // Semana 2
     {
-      id: "ph_12_1",
-      war_id: "war_12",
-      name: "Fase 1 — Semeadura Relâmpago",
+      id: "bs_w2_1",
+      week_id: "wk_02",
+      boss_key: "capn_beetlejuice",
+      modifier_name: "Mirror Tide",
+      modifier_text: "Ao promover um Minion para 3★, uma cópia Temp 1★ surge em casa livre.",
+      how_to_win: "Deixe sempre 1–2 casas vazias para os clones Temp e use Archmandrake/Chomper para escalar.",
       order: 1,
-      start_at: offsetDays(-5),
-      end_at: offsetDays(-3),
-      objective: "Acelerar economia solar no início das partidas e fechar 800 pontos mínimos.",
     },
     {
-      id: "ph_12_2",
-      war_id: "war_12",
-      name: "Fase 2 — Cerco das Brasas",
+      id: "bs_w2_2",
+      week_id: "wk_02",
+      boss_key: "queen_wasp",
+      modifier_name: "Sting Tax",
+      modifier_text: "Minions de custo 8 recebem +35% de ATK no Ready, mas custam +1 Suncoin na loja.",
+      how_to_win: "Economize Suncoins com Coco Coinhog/Sunkeeper antes da rodada 4 e rode 2 carregadores de custo 8.",
       order: 2,
-      start_at: offsetDays(-3),
-      end_at: offsetHours(-10),
-      objective: "Sobreviver às ondas incendiárias usando escudos e fusões rápidas no centro do grid.",
     },
     {
-      id: "ph_12_3",
-      war_id: "war_12",
-      name: "Fase 3 — Assalto ao Chefe Magma",
+      id: "bs_w2_3",
+      week_id: "wk_02",
+      boss_key: "golden_beetle",
+      modifier_name: "Minimalist Carapace",
+      modifier_text: "Quanto menos tipos repetidos no tabuleiro, maior o bônus de penetração contra o escudo do chefe.",
+      how_to_win: "Evite duplicatas no grid, combine Shamaness e Mangotello e quebre o escudo sem perder HP do Capitão.",
       order: 3,
-      start_at: offsetHours(-10),
-      end_at: offsetHours(38),
-      objective: "Explodir o Chefe Magma com sinergia de queimadura e duplicação de fusão (meta da fase: 950 pts).",
+    },
+
+    // Semana 3 (ATIVA — modificadores reais do exemplo 17–24/11)
+    {
+      id: "bs_w3_1",
+      week_id: "wk_03",
+      boss_key: "capn_beetlejuice",
+      modifier_name: "Chrono Conversion",
+      modifier_text: "A cada Ready, todo Minion cria 1 clone Temp.",
+      how_to_win:
+        "Deixe casas livres suficientes para os clones Temp entrarem no Ready. Chomper devora os clones Temp para escalar ATK massivo e Archmandrake buffa todos os invocados Temp. Quebre o escudo toda rodada de chefe sem perder vida do Capitão.",
+      order: 1,
     },
     {
-      id: "ph_12_4",
-      war_id: "war_12",
-      name: "Fase 4 — Arena Solar Decisiva",
-      order: 4,
-      start_at: offsetHours(38),
-      end_at: offsetDays(4),
-      objective: "Sprint final de pontuação para fechar no Top 3 regional e bater 2.500+ pts por membro.",
+      id: "bs_w3_2",
+      week_id: "wk_03",
+      boss_key: "queen_wasp",
+      modifier_name: "Champion the Weak",
+      modifier_text:
+        "No Ready, todo Minion ganha +40% ATK; no início da rodada o Minion de maior ATK perde 80% do ATK.",
+      how_to_win:
+        "NÃO concentre todo o dano em um único carry! Distribua o ATK entre 3–4 Minions (Prof. Nutter / Will-o-Cut) ou use uma isca de ATK alto enquanto Cashew Sage e Valkyris entram no ritmo certo. Contas menores podem usar o truque da onda 9.",
+      order: 2,
+    },
+    {
+      id: "bs_w3_3",
+      week_id: "wk_03",
+      boss_key: "golden_beetle",
+      modifier_name: "Shield Field",
+      modifier_text:
+        "Cada casa vazia dá +10% ATK e +15% vel. de ataque; com mais de 3 Minions, cada extra dá +3 de escudo ao inimigo.",
+      how_to_win:
+        "Jogue estritamente com NO MÁXIMO 3 Minions no tabuleiro (6 casas vazias = +60% ATK e +90% vel. de ataque!) para não dar escudo ao Golden Beetle. Suba os 3 escolhidos para 3★ rápido e priorize quebra de escudo com Mister Hiss e Muscle Melon.",
+      order: 3,
     },
   ];
 
+  // 6 Decks de exemplo (2 por chefe), 100% com cartas reais do catálogo (3 + 3 + 3)
   const decks = [
+    // Cap'n Beetlejuice (Chrono Conversion)
     {
       id: "dk_01",
-      name: "Fúria de Pimenta & Milho",
-      cards: ["Pimenta Dragão", "Milho Metralha", "Girassol Turbo", "Cogumelo Brasa", "Cacto Escudo"],
-      strategy: "DPS explosivo de fogo com sustentação solar. Priorize fundir Pimenta Dragão até tier 4 nas casas centrais.",
-      notes: "Excelente contra chefes de armadura alta; evite gastar fusões antes da onda 3.",
-      difficulty: "medio",
+      name: "Chomper Temp Feast",
+      tier: "avancado",
+      cards_cost3: ["c3_guaca_sage", "c3_coco_coinhog", "c3_sister_cherry"],
+      cards_cost5: ["c5_chomper", "c5_orange_bros", "c5_azure_astrologer"],
+      cards_cost8: ["c8_archmandrake", "c8_chuckleberry", "c8_cashew_sage"],
+      strategy:
+        "Explora o modificador Chrono Conversion: gera avalanche de clones Temp no Ready para alimentar Chomper e amplificar tudo com Archmandrake.",
+      how_to_play:
+        "Rodadas 1–3: economize com Coco Coinhog e busque Chomper na rodada 4. Mantenha 2–3 casas abertas para os clones Temp entrarem no Ready. No Fated Gift (4/7/10), priorize Suncoins ou ATK global.",
+      difficulty: "dificil",
+      source_note: "Meta da comunidade + testes Olímpia BR (80K–135K em contas 380%+)",
+      author: "IuriSalla",
     },
     {
       id: "dk_02",
-      name: "Tomate Explosivo Co-op",
-      cards: ["Tomate Bomba", "Ervilha Gêmea", "Girassol Turbo", "Raiz Curativa", "Bambu Sentinela"],
-      strategy: "Dano em área consistente para limpar ondas rápidas com rotação segura e fácil de pilotar.",
-      notes: "Recomendado para membros abaixo do nível 38 ou partidas rápidas no celular.",
+      name: "Clones Solares Econômico",
+      tier: "iniciante",
+      cards_cost3: ["c3_cheerbloom", "c3_spudchant", "c3_bamboscout"],
+      cards_cost5: ["c5_leeky_beats", "c5_sunkeeper", "c5_sir_rose"],
+      cards_cost8: ["c8_alchemush", "c8_muscle_melon", "c8_sunny_banker"],
+      strategy:
+        "Versão acessível sem Lendárias obrigatórias: aproveita Sir Rose para buffar os clones Temp e Muscle Melon para derreter o escudo do chefe.",
+      how_to_play:
+        "Use Spudchant e Sunkeeper para manter a loja girando. Posicione Leeky Beats no centro do grid 3×3 para buffar adjacentes e guarde Muscle Melon 2★+ para a onda 6 e 9.",
       difficulty: "facil",
+      source_note: "Recomendado para contas 180%–320% (45K–68K)",
+      author: "Admin_02",
     },
+
+    // Queen Wasp (Champion the Weak)
     {
       id: "dk_03",
-      name: "Esporos Tóxicos Control",
-      cards: ["Cogumelo Veneno", "Planta Carnívora", "Vinha Congelante", "Cacto Escudo", "Semente Eco"],
-      strategy: "Controle total de mapa: desacelere inimigos com Vinha Congelante enquanto o veneno acumula dano percentual.",
-      notes: "Exige bom timing de Semente Eco para clonar a Planta Carnívora no late game.",
+      name: "Coluna Equilibrada & Will-o-Cut",
+      tier: "avancado",
+      cards_cost3: ["c3_guaca_sage", "c3_pom_piper", "c3_seed_peon"],
+      cards_cost5: ["c5_prof_nutter", "c5_ghost_orchid", "c5_broc_presley"],
+      cards_cost8: ["c8_will_o_cut", "c8_cashew_sage", "c8_valkyris"],
+      strategy:
+        "Contorna a penalidade de -80% ATK no maior Minion redistribuindo ATK com Will-o-Cut e Prof. Nutter na coluna, mantendo 3 atacantes fortes.",
+      how_to_play:
+        "Evite deixar apenas 1 unidade com ATK disparado. Use Ghost Orchid e Broc Presley para sustentar DPS por velocidade de ataque enquanto Cashew Sage copia o pico no momento certo.",
       difficulty: "dificil",
+      source_note: "Testado na semana Champion the Weak (70K–115K)",
+      author: "IuriSalla",
     },
     {
       id: "dk_04",
-      name: "Rush Solar Rápido",
-      cards: ["Girassol Turbo", "Brotinho Veloz", "Pimenta Dragão", "Feijão Mola", "Folha Navalha"],
-      strategy: "Pressão intensa nos primeiros 90 segundos para fechar partidas de PvP antes do adversário escalar.",
-      notes: "Perfeito para fases de abertura; perde força se a partida passar de 3 minutos.",
+      name: "Aura Uniforme da Colmeia",
+      tier: "iniciante",
+      cards_cost3: ["c3_cheerbloom", "c3_apple_sheriff", "c3_spudchant"],
+      cards_cost5: ["c5_leeky_beats", "c5_bardcore_onion", "c5_dr_kraut"],
+      cards_cost8: ["c8_alchemush", "c8_joe_tycoon", "c8_muscle_melon"],
+      strategy:
+        "Escala velocidade de ataque (Bardcore Onion) e buffs distribuídos para que a perda de ATK em 1 unidade não derrube o DPS total.",
+      how_to_play:
+        "Mantenha dois Muscle Melon ou Apple Sheriff em níveis parecidos. Em contas mais fracas, deixe o chefe no limite na onda 8 e finalize no início da onda 9 (truque da onda 9).",
       difficulty: "facil",
+      source_note: "Deck seguro para não perder vida do Capitão (42K–64K)",
+      author: "Admin_03",
     },
+
+    // Golden Beetle (Shield Field)
     {
       id: "dk_05",
-      name: "Muralha de Cacto & Raiz",
-      cards: ["Cacto Escudo", "Raiz Curativa", "Noz Blindada", "Milho Metralha", "Bambu Sentinela"],
-      strategy: "Defesa sólida com contra-ataque de espinhos e cura contínua para resistir a ondas de cerco.",
-      notes: "Posicione Cacto Escudo na linha de frente e Milho Metralha protegido atrás.",
+      name: "Trio Letal Anti-Escudo",
+      tier: "avancado",
+      cards_cost3: ["c3_turnipette", "c3_coco_coinhog", "c3_thornmelon"],
+      cards_cost5: ["c5_mangotello", "c5_broc_presley", "c5_dandelion"],
+      cards_cost8: ["c8_shamaness", "c8_mister_hiss", "c8_muscle_melon"],
+      strategy:
+        "Feito sob medida para Shield Field: joga com exatamente 3 Minions únicos (Shamaness + Mangotello + 6 casas vazias = +60% ATK / +90% vel.) e zero escudo extra para o chefe.",
+      how_to_play:
+        "Nunca ultrapasse 3 Minions em campo no Ready! Funda rapidamente para 3★ usando economia do Coco Coinhog nas rodadas iniciais e substitua por Mister Hiss + Muscle Melon + Shamaness na reta final.",
       difficulty: "medio",
+      source_note: "Melhor consistência no Golden Beetle (68K–110K)",
+      author: "Admin_02",
     },
     {
       id: "dk_06",
-      name: "Combo Magma Boss Killer",
-      cards: ["Pimenta Dragão", "Tomate Bomba", "Semente Eco", "Cogumelo Brasa", "Flor Vulcânica"],
-      strategy: "Especialista em chefe: empilha marcas de queimadura e estoura tudo com a habilidade da Flor Vulcânica.",
-      notes: "Deck #1 da Fase 3. Guarde 2 Sementes Eco para o segundo escudo do Chefe Magma.",
-      difficulty: "dificil",
-    },
-    {
-      id: "dk_07",
-      name: "Gelo & Espinho Anti-Horda",
-      cards: ["Vinha Congelante", "Cacto Escudo", "Folha Navalha", "Ervilha Gêmea", "Girassol Turbo"],
-      strategy: "Trava hordas volumosas no meio do corredor enquanto Folha Navalha fatia múltiplos alvos.",
-      notes: "Muito consistente em fases com bônus de velocidade para os monstros.",
+      name: "Trio Econômico 3×3",
+      tier: "intermediario",
+      cards_cost3: ["c3_pop_gunner", "c3_spudchant", "c3_sharp_sentry"],
+      cards_cost5: ["c5_carrot_broker", "c5_sunkeeper", "c5_math_melon"],
+      cards_cost8: ["c8_lady_tulip", "c8_alchemush", "c8_tomato_twister"],
+      strategy:
+        "Foca em gastar Suncoins para escalar Sharp Sentry e Lady Tulip mantendo apenas 3 peças fortes no tabuleiro para maximizar o bônus das casas vazias.",
+      how_to_play:
+        "Gire a loja com Spudchant para subir Tomato Twister e Lady Tulip para 3★. Venda suportes extras antes do Ready para manter exatamente 3 Minions ativos.",
       difficulty: "medio",
-    },
-    {
-      id: "dk_08",
-      name: "Fusão Carnívora Late Game",
-      cards: ["Planta Carnívora", "Flor Vulcânica", "Semente Eco", "Raiz Curativa", "Milho Metralha"],
-      strategy: "Escala absurda no minuto final ao combinar fusões de alto nível com amplificação vulcânica.",
-      notes: "Use apenas se tiver Flor Vulcânica nível 9+; início mais lento exige calma.",
-      difficulty: "dificil",
+      source_note: "Ótimo custo-benefício para contas 220%–360% (48K–74K)",
+      author: "Admin_03",
     },
   ];
 
-  const phase_decks = [
-    // Guerra #11
-    { id: "pd_01", phase_id: "ph_11_1", deck_id: "dk_04", priority: 1 },
-    { id: "pd_02", phase_id: "ph_11_1", deck_id: "dk_02", priority: 2 },
-    { id: "pd_03", phase_id: "ph_11_1", deck_id: "dk_01", priority: 3 },
+  // Vínculos boss_decks para as 3 semanas (2 decks recomendados por chefe)
+  const boss_decks = [
+    // Semana 1
+    { id: "bd_01", boss_id: "bs_w1_1", deck_id: "dk_01", priority: 1 },
+    { id: "bd_02", boss_id: "bs_w1_1", deck_id: "dk_02", priority: 2 },
+    { id: "bd_03", boss_id: "bs_w1_2", deck_id: "dk_03", priority: 1 },
+    { id: "bd_04", boss_id: "bs_w1_2", deck_id: "dk_04", priority: 2 },
+    { id: "bd_05", boss_id: "bs_w1_3", deck_id: "dk_05", priority: 1 },
+    { id: "bd_06", boss_id: "bs_w1_3", deck_id: "dk_06", priority: 2 },
 
-    { id: "pd_04", phase_id: "ph_11_2", deck_id: "dk_07", priority: 1 },
-    { id: "pd_05", phase_id: "ph_11_2", deck_id: "dk_03", priority: 2 },
-    { id: "pd_06", phase_id: "ph_11_2", deck_id: "dk_02", priority: 3 },
+    // Semana 2
+    { id: "bd_07", boss_id: "bs_w2_1", deck_id: "dk_01", priority: 1 },
+    { id: "bd_08", boss_id: "bs_w2_1", deck_id: "dk_02", priority: 2 },
+    { id: "bd_09", boss_id: "bs_w2_2", deck_id: "dk_03", priority: 1 },
+    { id: "bd_10", boss_id: "bs_w2_2", deck_id: "dk_04", priority: 2 },
+    { id: "bd_11", boss_id: "bs_w2_3", deck_id: "dk_05", priority: 1 },
+    { id: "bd_12", boss_id: "bs_w2_3", deck_id: "dk_06", priority: 2 },
 
-    { id: "pd_07", phase_id: "ph_11_3", deck_id: "dk_06", priority: 1 },
-    { id: "pd_08", phase_id: "ph_11_3", deck_id: "dk_01", priority: 2 },
-    { id: "pd_09", phase_id: "ph_11_3", deck_id: "dk_08", priority: 3 },
-
-    { id: "pd_10", phase_id: "ph_11_4", deck_id: "dk_01", priority: 1 },
-    { id: "pd_11", phase_id: "ph_11_4", deck_id: "dk_08", priority: 2 },
-    { id: "pd_12", phase_id: "ph_11_4", deck_id: "dk_05", priority: 3 },
-
-    // Guerra #12
-    { id: "pd_13", phase_id: "ph_12_1", deck_id: "dk_04", priority: 1 },
-    { id: "pd_14", phase_id: "ph_12_1", deck_id: "dk_02", priority: 2 },
-    { id: "pd_15", phase_id: "ph_12_1", deck_id: "dk_01", priority: 3 },
-
-    { id: "pd_16", phase_id: "ph_12_2", deck_id: "dk_05", priority: 1 },
-    { id: "pd_17", phase_id: "ph_12_2", deck_id: "dk_07", priority: 2 },
-    { id: "pd_18", phase_id: "ph_12_2", deck_id: "dk_03", priority: 3 },
-
-    // Fase 3 ATIVA — 4 decks recomendados
-    { id: "pd_19", phase_id: "ph_12_3", deck_id: "dk_06", priority: 1 },
-    { id: "pd_20", phase_id: "ph_12_3", deck_id: "dk_01", priority: 2 },
-    { id: "pd_21", phase_id: "ph_12_3", deck_id: "dk_02", priority: 3 },
-    { id: "pd_22", phase_id: "ph_12_3", deck_id: "dk_08", priority: 4 },
-
-    // Fase 4 PRÓXIMA
-    { id: "pd_23", phase_id: "ph_12_4", deck_id: "dk_08", priority: 1 },
-    { id: "pd_24", phase_id: "ph_12_4", deck_id: "dk_01", priority: 2 },
-    { id: "pd_25", phase_id: "ph_12_4", deck_id: "dk_03", priority: 3 },
+    // Semana 3 (ATIVA)
+    { id: "bd_13", boss_id: "bs_w3_1", deck_id: "dk_01", priority: 1 },
+    { id: "bd_14", boss_id: "bs_w3_1", deck_id: "dk_02", priority: 2 },
+    { id: "bd_15", boss_id: "bs_w3_2", deck_id: "dk_03", priority: 1 },
+    { id: "bd_16", boss_id: "bs_w3_2", deck_id: "dk_04", priority: 2 },
+    { id: "bd_17", boss_id: "bs_w3_3", deck_id: "dk_05", priority: 1 },
+    { id: "bd_18", boss_id: "bs_w3_3", deck_id: "dk_06", priority: 2 },
   ];
 
-  // Gerar pontuações determinísticas e realistas para todos os jogadores
+  // Gerar pontuações realistas em K baseadas no Account Power %
   const score_entries = [];
-  let scoreSeq = 1;
+  let seq = 1;
 
-  // Base de desempenho por jogador (primeiros jogadores pontuam mais; últimos ficam abaixo da meta de 2500 na Guerra 12)
-  const baseFactor = [
-    1.28, 1.22, 1.19, 1.14, 1.11, 1.06, 1.03, 0.99, 0.96, 0.94,
-    0.91, 0.89, 0.86, 0.84, 0.80, 0.72, 0.65, 0.58, 0.50, 0.25,
+  const weekBossTriples = [
+    { bosses: ["bs_w1_1", "bs_w1_2", "bs_w1_3"], decks: ["dk_01", "dk_03", "dk_05"], decksLow: ["dk_02", "dk_04", "dk_06"], dayOffset: -10, mult: 0.92 },
+    { bosses: ["bs_w2_1", "bs_w2_2", "bs_w2_3"], decks: ["dk_01", "dk_03", "dk_05"], decksLow: ["dk_02", "dk_04", "dk_06"], dayOffset: -3, mult: 0.97 },
   ];
-
-  const war11Phases = ["ph_11_1", "ph_11_2", "ph_11_3", "ph_11_4"];
-  const war11Base = [760, 810, 890, 940];
 
   players.forEach((p, idx) => {
-    const f = baseFactor[idx];
+    const powerScale = p.account_power_pct / 350; // conta 350% -> ~58K–72K por chefe
 
-    // Guerra #11 (todas aprovadas)
-    war11Phases.forEach((phId, phIdx) => {
-      if (!p.active && phIdx >= 2) return;
-      const pts = Math.round((war11Base[phIdx] * f + ((idx * 37 + phIdx * 19) % 75)) / 5) * 5;
-      score_entries.push({
-        id: `sc_${String(scoreSeq++).padStart(3, "0")}`,
-        player_id: p.id,
-        phase_id: phId,
-        points: pts,
-        note: phIdx === 3 ? "Sprint final fechado!" : "",
-        proof_url: null,
-        status: "approved",
-        created_at: offsetDays(-18 + phIdx * 3),
-        reviewed_by: idx % 2 === 0 ? "pl_01" : "pl_02",
+    // Semanas 1 e 2 (encerradas, aprovadas)
+    weekBossTriples.forEach((wk, wIdx) => {
+      if (!p.active && wIdx === 1) return;
+      wk.bosses.forEach((bossId, bIdx) => {
+        const baseK = [64, 56, 59][bIdx];
+        const ptsK = Math.round((baseK * powerScale * wk.mult + ((idx * 7 + bIdx * 5) % 11) - 3) * 10) / 10;
+        score_entries.push({
+          id: `sc_${String(seq++).padStart(3, "0")}`,
+          player_id: p.id,
+          boss_id: bossId,
+          points_k: Math.max(28, ptsK),
+          deck_id: p.account_power_pct >= 340 ? wk.decks[bIdx] : wk.decksLow[bIdx],
+          hp_lost_note: idx % 4 === 0 ? "0 HP perdido" : "Perdi 1 HP na onda 9",
+          note: "",
+          screenshot_url: null,
+          status: "approved",
+          created_at: isoOffsetDays(cycleStart, wk.dayOffset + bIdx * 0.4),
+          reviewed_by: idx % 2 === 0 ? "pl_01" : "pl_02",
+        });
       });
     });
 
     if (!p.active) return;
 
-    // Guerra #12 — Fase 1 (aprovada)
-    const p12_1 = Math.round((980 * f + ((idx * 29) % 80)) / 5) * 5;
-    score_entries.push({
-      id: `sc_${String(scoreSeq++).padStart(3, "0")}`,
-      player_id: p.id,
-      phase_id: "ph_12_1",
-      points: p12_1,
-      note: idx < 5 ? "Combo solar encaixou em todas" : "",
-      proof_url: null,
-      status: "approved",
-      created_at: offsetDays(-3.2),
-      reviewed_by: "pl_01",
-    });
+    // Semana 3 (ATIVA):
+    // - Primeiros 13 membros têm pontuações aprovadas nos 3 chefes (acima da meta 150K)
+    // - Membros 14–16 têm 2 chefes aprovados e 1 PENDENTE (para testar fila de aprovação)
+    // - Membros 17–19 ainda estão abaixo da meta de 150K (2 chefes feitos ou contas mais novas)
+    const w3Bosses = ["bs_w3_1", "bs_w3_2", "bs_w3_3"];
+    const w3DecksHigh = ["dk_01", "dk_03", "dk_05"];
+    const w3DecksLow = ["dk_02", "dk_04", "dk_06"];
 
-    // Guerra #12 — Fase 2 (aprovada)
-    const p12_2 = Math.round((1050 * f + ((idx * 41) % 90)) / 5) * 5;
-    score_entries.push({
-      id: `sc_${String(scoreSeq++).padStart(3, "0")}`,
-      player_id: p.id,
-      phase_id: "ph_12_2",
-      points: p12_2,
-      note: "",
-      proof_url: null,
-      status: "approved",
-      created_at: offsetHours(-14),
-      reviewed_by: "pl_02",
-    });
+    w3Bosses.forEach((bossId, bIdx) => {
+      if (idx >= 16 && bIdx === 2) return; // Deixa 3 membros abaixo da meta faltando Golden Beetle
 
-    // Guerra #12 — Fase 3 ATIVA:
-    // Top 10 já têm pontuação aprovada, 5 estão PENDENTES para revisão do admin,
-    // e os últimos ainda não bateram a meta (ou não lançaram na fase 3).
-    if (idx < 10) {
-      const p12_3 = Math.round((1180 * f + ((idx * 23) % 95)) / 5) * 5;
+      const baseK = [72, 60, 65][bIdx];
+      const ptsK = Math.max(
+        36,
+        Math.round((baseK * powerScale + ((idx * 9 + bIdx * 4) % 12) - 4) * 10) / 10
+      );
+      const isPending = idx >= 11 && idx < 16 && bIdx === 2;
+
       score_entries.push({
-        id: `sc_${String(scoreSeq++).padStart(3, "0")}`,
+        id: `sc_${String(seq++).padStart(3, "0")}`,
         player_id: p.id,
-        phase_id: "ph_12_3",
-        points: p12_3,
-        note: idx === 0 ? "Chefe Magma derretido no 2º ciclo" : "Partidas da manhã concluídas",
-        proof_url: idx < 3 ? "https://www.plantsonfire.com/" : null,
-        status: "approved",
-        created_at: offsetHours(-5 + idx * 0.2),
-        reviewed_by: "pl_01",
+        boss_id: bossId,
+        points_k: ptsK,
+        deck_id: p.account_power_pct >= 330 ? w3DecksHigh[bIdx] : w3DecksLow[bIdx],
+        hp_lost_note:
+          idx < 6
+            ? "Sem perda de vida (multiplicador máximo)"
+            : bIdx === 1
+            ? "Usei truque da onda 9"
+            : "Perdi 1 vida no chefe 9",
+        note: isPending ? "Enviei o print da melhor tentativa!" : idx === 0 && bIdx === 0 ? "Chomper 3★ com 9 clones Temp" : "",
+        screenshot_url: isPending || idx < 2 ? "https://www.plantsonfire.com/" : null,
+        status: isPending ? "pending" : "approved",
+        created_at: isoOffsetHoursFromNow(-18 + idx * 0.6 + bIdx * 1.2),
+        reviewed_by: isPending ? null : idx % 3 === 0 ? "pl_01" : idx % 3 === 1 ? "pl_02" : "pl_03",
       });
-    } else if (idx >= 10 && idx < 15) {
-      const p12_3Pending = Math.round((1020 * f + ((idx * 31) % 85)) / 5) * 5;
-      score_entries.push({
-        id: `sc_${String(scoreSeq++).padStart(3, "0")}`,
+    });
+  });
+
+  // 1 lançamento rejeitado de exemplo
+  score_entries.push({
+    id: `sc_${String(seq++).padStart(3, "0")}`,
+    player_id: "pl_17",
+    boss_id: "bs_w3_1",
+    points_k: 450,
+    deck_id: "dk_02",
+    hp_lost_note: "",
+    note: "Digitei um zero a mais por engano",
+    screenshot_url: null,
+    status: "rejected",
+    created_at: isoOffsetHoursFromNow(-12),
+    reviewed_by: "pl_03",
+  });
+
+  // Votos de deck (unique player_id + boss_id) na Semana 3 ativa
+  const deck_votes = [];
+  let vSeq = 1;
+  const activePlayers = players.filter((p) => p.active);
+
+  activePlayers.slice(0, 16).forEach((p, i) => {
+    deck_votes.push({
+      id: `vt_${String(vSeq++).padStart(3, "0")}`,
+      player_id: p.id,
+      boss_id: "bs_w3_1",
+      deck_id: i < 10 ? "dk_01" : "dk_02",
+      created_at: isoOffsetHoursFromNow(-24 + i),
+    });
+    deck_votes.push({
+      id: `vt_${String(vSeq++).padStart(3, "0")}`,
+      player_id: p.id,
+      boss_id: "bs_w3_2",
+      deck_id: i < 9 ? "dk_03" : "dk_04",
+      created_at: isoOffsetHoursFromNow(-20 + i),
+    });
+    if (i < 14) {
+      deck_votes.push({
+        id: `vt_${String(vSeq++).padStart(3, "0")}`,
         player_id: p.id,
-        phase_id: "ph_12_3",
-        points: p12_3Pending,
-        note: "Enviei o print no grupo, aguardando aprovação!",
-        proof_url: "https://www.plantsonfire.com/",
-        status: "pending",
-        created_at: offsetHours(-2.5 + (idx - 10) * 0.35),
-        reviewed_by: null,
+        boss_id: "bs_w3_3",
+        deck_id: i < 8 ? "dk_05" : "dk_06",
+        created_at: isoOffsetHoursFromNow(-16 + i),
       });
     }
   });
 
-  // Um lançamento rejeitado de exemplo para transparência no histórico
-  score_entries.push({
-    id: `sc_${String(scoreSeq++).padStart(3, "0")}`,
-    player_id: "pl_16",
-    phase_id: "ph_12_2",
-    points: 2900,
-    note: "Digitação duplicada (enviei por engano)",
-    proof_url: null,
-    status: "rejected",
-    created_at: offsetHours(-20),
-    reviewed_by: "pl_03",
-  });
-
-  // Votos de decks (unique player_id + phase_id)
-  const deck_votes = [];
-  let voteSeq = 1;
-
-  const phase3DecksWeighted = [
-    "dk_06", "dk_06", "dk_06", "dk_06", "dk_06", "dk_06", "dk_06",
-    "dk_01", "dk_01", "dk_01", "dk_01", "dk_01",
-    "dk_02", "dk_02", "dk_02",
-    "dk_08",
-  ];
-
-  // Votos da Fase 2 (encerrada)
-  const phase2Decks = ["dk_05", "dk_07", "dk_03"];
-  players.slice(0, 17).forEach((p, idx) => {
-    deck_votes.push({
-      id: `vt_${String(voteSeq++).padStart(3, "0")}`,
-      player_id: p.id,
-      phase_id: "ph_12_2",
-      deck_id: phase2Decks[idx % phase2Decks.length],
-      created_at: offsetDays(-2),
-    });
-  });
-
-  // Votos da Fase 3 (ativa) — 16 votos
-  players.slice(0, 16).forEach((p, idx) => {
-    deck_votes.push({
-      id: `vt_${String(voteSeq++).padStart(3, "0")}`,
-      player_id: p.id,
-      phase_id: "ph_12_3",
-      deck_id: phase3DecksWeighted[idx],
-      created_at: offsetHours(-6 + idx * 0.25),
-    });
-  });
-
-  // Votos da Fase 1 da Guerra #12
-  const phase1Decks = ["dk_04", "dk_02", "dk_01"];
-  players.slice(0, 18).forEach((p, idx) => {
-    deck_votes.push({
-      id: `vt_${String(voteSeq++).padStart(3, "0")}`,
-      player_id: p.id,
-      phase_id: "ph_12_1",
-      deck_id: phase1Decks[idx % phase1Decks.length],
-      created_at: offsetDays(-4),
-    });
-  });
-
-  // Histórico de evolução de troféus para o gráfico de detalhe do jogador
-  const trophy_history = {};
-  players.forEach((p, idx) => {
-    const step = 95 + (idx % 4) * 25;
-    trophy_history[p.id] = [
-      { label: "Sem -4", date: offsetDays(-28), trophies: Math.max(2200, p.trophies - step * 3) },
-      { label: "Guerra #11", date: offsetDays(-18), trophies: Math.max(2400, p.trophies - step * 2) },
-      { label: "Fim G#11", date: offsetDays(-8), trophies: Math.max(2600, p.trophies - step) },
-      { label: "Atual", date: offsetHours(-1), trophies: p.trophies },
-    ];
-  });
-
   return {
-    version: 1,
-    clan: {
-      name: "Olímpia BR",
-      game: "Plants On Fire",
+    version: 3,
+    club_settings: {
+      club_name: "Olímpia BR",
+      game: "Plants on Fire",
       tag: "#OLIMPIABR",
-      default_min_points_goal: 2500,
+      member_limit: 50,
+      attempts_per_boss: 3,
+      default_min_week_points_k: 150,
+      ranking_rule_note: "Soma da melhor pontuação aprovada de cada membro nos 3 chefes da semana.",
+      roles_note: "Admin (Líder), Co-líder e Membro — configurável conforme as regras do clube.",
     },
+    card_catalog: INITIAL_CARD_CATALOG,
     players,
-    wars,
-    phases,
+    player_cards,
+    weeks,
+    bosses,
     decks,
-    phase_decks,
+    boss_decks,
     score_entries,
     deck_votes,
-    trophy_history,
   };
 }

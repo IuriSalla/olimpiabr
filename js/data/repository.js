@@ -1,55 +1,52 @@
 /**
- * CAMADA DE DADOS ABSTRATA (Repository Pattern)
- *
- * Todas as páginas e componentes importam exclusivamente este módulo.
+ * CAMADA DE DADOS ABSTRATA (Repository Pattern) — Olímpia BR (Corrida do Clube).
  *
  * PONTO DE TROCA PARA SUPABASE:
- * Quando o backend Supabase estiver configurado, basta alterar a constante
- * `activeAdapter` abaixo de `mockAdapter` para `supabaseAdapter`, sem precisar
- * modificar as páginas da aplicação.
+ * Quando o backend Supabase estiver ligado, basta trocar `activeAdapter` abaixo
+ * de `mockAdapter` para `supabaseAdapter` sem alterar nenhuma página.
  */
 
 import { mockAdapter } from "./mockAdapter.js";
 // import { supabaseAdapter } from "./supabaseAdapter.js";
-import { getPhaseStatus } from "../utils/sanitize.js";
+import { getWeekStatus } from "../utils/sanitize.js";
 
 const activeAdapter = mockAdapter;
 // const activeAdapter = supabaseAdapter;
 
 export const repository = {
-  // Sessão / Autenticação
+  // Sessão / Auth
   getCurrentSessionPlayerId: () => activeAdapter.getCurrentSessionPlayerId(),
-  setCurrentSessionPlayerId: (playerId) => activeAdapter.setCurrentSessionPlayerId(playerId),
+  setCurrentSessionPlayerId: (id) => activeAdapter.setCurrentSessionPlayerId(id),
 
-  // Configurações do Clã
-  getClanSettings: () => activeAdapter.getClanSettings(),
-  updateClanSettings: (patch) => activeAdapter.updateClanSettings(patch),
+  // Configurações do Clube
+  getClubSettings: () => activeAdapter.getClubSettings(),
+  updateClubSettings: (patch) => activeAdapter.updateClubSettings(patch),
 
-  // Jogadores
+  // Catálogo de Cartas (79)
+  getCardCatalog: () => activeAdapter.getCardCatalog(),
+
+  // Jogadores & Níveis de Cartas
   getPlayers: () => activeAdapter.getPlayers(),
   getPlayerById: (id) => activeAdapter.getPlayerById(id),
+  getPlayerCards: (playerId = null) => activeAdapter.getPlayerCards(playerId),
   upsertPlayer: (player) => activeAdapter.upsertPlayer(player),
   togglePlayerActive: (playerId, active) => activeAdapter.togglePlayerActive(playerId, active),
-  getPlayerTrophyHistory: (playerId) => activeAdapter.getPlayerTrophyHistory(playerId),
 
-  // Guerras e Fases
-  getWars: () => activeAdapter.getWars(),
-  upsertWar: (war) => activeAdapter.upsertWar(war),
-  deleteWar: (warId) => activeAdapter.deleteWar(warId),
+  // Semanas & Chefes (Corrida do Clube)
+  getWeeks: () => activeAdapter.getWeeks(),
+  upsertWeek: (week) => activeAdapter.upsertWeek(week),
+  deleteWeek: (weekId) => activeAdapter.deleteWeek(weekId),
+  getBosses: (weekId = null) => activeAdapter.getBosses(weekId),
+  upsertBoss: (boss) => activeAdapter.upsertBoss(boss),
 
-  getPhases: () => activeAdapter.getPhases(),
-  getPhasesByWar: (warId) => activeAdapter.getPhasesByWar(warId),
-  upsertPhase: (phase) => activeAdapter.upsertPhase(phase),
-  deletePhase: (phaseId) => activeAdapter.deletePhase(phaseId),
-
-  // Decks e Vínculos por Fase
+  // Decks 3-5-8 & Vínculos por Chefe
   listDecks: () => activeAdapter.listDecks(),
   upsertDeck: (deck) => activeAdapter.upsertDeck(deck),
   deleteDeck: (deckId) => activeAdapter.deleteDeck(deckId),
-  getPhaseDecks: (phaseId = null) => activeAdapter.getPhaseDecks(phaseId),
-  setPhaseDecks: (phaseId, orderedDeckIds) => activeAdapter.setPhaseDecks(phaseId, orderedDeckIds),
+  getBossDecks: (bossId = null) => activeAdapter.getBossDecks(bossId),
+  setBossDecks: (bossId, orderedDeckIds) => activeAdapter.setBossDecks(bossId, orderedDeckIds),
 
-  // Pontuações e Aprovações
+  // Pontuações em K & Aprovações
   getScoreEntries: (filters = {}) => activeAdapter.getScoreEntries(filters),
   upsertScore: (entry) => activeAdapter.upsertScore(entry),
   reviewScore: (entryId, review) => activeAdapter.reviewScore(entryId, review),
@@ -64,51 +61,86 @@ export const repository = {
   resetDemoData: () => activeAdapter.resetDemoData(),
 
   /**
-   * Utilitário de domínio: carrega um snapshot consolidado do estado atual
-   * (guerra ativa, fase ativa, pontuações agregadas por jogador) para reduzir
-   * código repetido nas páginas.
+   * Snapshot consolidado para a Corrida de Pontos do Clube:
+   * calcula a melhor pontuação aprovada de cada jogador em cada chefe da semana atual,
+   * total semanal (em K), total acumulado (em K) e status frente à meta semanal.
    */
   async getDashboardContext() {
-    const [clan, players, wars, phases, decks, phaseDecks, scoreEntries, deckVotes] =
-      await Promise.all([
-        this.getClanSettings(),
-        this.getPlayers(),
-        this.getWars(),
-        this.getPhases(),
-        this.listDecks(),
-        this.getPhaseDecks(),
-        this.getScoreEntries(),
-        this.getDeckVotes(),
-      ]);
+    const [
+      clubSettings,
+      cardCatalog,
+      players,
+      playerCards,
+      weeks,
+      bosses,
+      decks,
+      bossDecks,
+      scoreEntries,
+      deckVotes,
+    ] = await Promise.all([
+      this.getClubSettings(),
+      this.getCardCatalog(),
+      this.getPlayers(),
+      this.getPlayerCards(),
+      this.getWeeks(),
+      this.getBosses(),
+      this.listDecks(),
+      this.getBossDecks(),
+      this.getScoreEntries(),
+      this.getDeckVotes(),
+    ]);
 
-    const currentWar =
-      wars.find((w) => w.status === "active") ||
-      [...wars].sort((a, b) => new Date(b.start_at) - new Date(a.start_at))[0] ||
+    const currentWeek =
+      weeks.find((w) => getWeekStatus(w) === "active") ||
+      weeks.find((w) => w.status === "active") ||
+      weeks[0] ||
       null;
 
-    const currentWarPhases = currentWar
-      ? phases.filter((ph) => ph.war_id === currentWar.id).sort((a, b) => a.order - b.order)
+    const currentWeekBosses = currentWeek
+      ? bosses.filter((b) => b.week_id === currentWeek.id).sort((a, b) => a.order - b.order)
       : [];
 
-    const activePhase =
-      currentWarPhases.find((ph) => getPhaseStatus(ph) === "active") ||
-      currentWarPhases.find((ph) => getPhaseStatus(ph) === "upcoming") ||
-      currentWarPhases[currentWarPhases.length - 1] ||
-      null;
-
-    const currentWarPhaseIds = new Set(currentWarPhases.map((p) => p.id));
     const approvedEntries = scoreEntries.filter((s) => s.status === "approved");
     const pendingEntries = scoreEntries.filter((s) => s.status === "pending");
 
-    const minPointsGoal = currentWar?.min_points_goal ?? clan.default_min_points_goal ?? 2500;
+    const minWeekPointsK =
+      currentWeek?.min_points_k ?? clubSettings.default_min_week_points_k ?? 150;
 
-    // Agregar métricas por jogador
+    // Melhor pontuação aprovada por (player_id, boss_id)
+    const bestByPlayerBoss = new Map();
+    approvedEntries.forEach((entry) => {
+      const key = `${entry.player_id}::${entry.boss_id}`;
+      const prev = bestByPlayerBoss.get(key) || 0;
+      if (entry.points_k > prev) bestByPlayerBoss.set(key, entry.points_k);
+    });
+
+    const bossByKeyCurrent = new Map(currentWeekBosses.map((b) => [b.boss_key, b]));
+
     const playerStats = players.map((player) => {
-      const playerApproved = approvedEntries.filter((s) => s.player_id === player.id);
-      const currentWarPoints = playerApproved
-        .filter((s) => currentWarPhaseIds.has(s.phase_id))
-        .reduce((acc, s) => acc + Number(s.points || 0), 0);
-      const totalPoints = playerApproved.reduce((acc, s) => acc + Number(s.points || 0), 0);
+      const bossScores = {
+        capn_beetlejuice: 0,
+        queen_wasp: 0,
+        golden_beetle: 0,
+      };
+
+      for (const bossKey of Object.keys(bossScores)) {
+        const bObj = bossByKeyCurrent.get(bossKey);
+        if (bObj) {
+          bossScores[bossKey] = bestByPlayerBoss.get(`${player.id}::${bObj.id}`) || 0;
+        }
+      }
+
+      const currentWeekTotalK =
+        Math.round(
+          (bossScores.capn_beetlejuice + bossScores.queen_wasp + bossScores.golden_beetle) * 10
+        ) / 10;
+
+      // Acumulado somando a melhor pontuação em cada chefe de todas as semanas
+      let totalAccumulatedK = 0;
+      bosses.forEach((b) => {
+        totalAccumulatedK += bestByPlayerBoss.get(`${player.id}::${b.id}`) || 0;
+      });
+      totalAccumulatedK = Math.round(totalAccumulatedK * 10) / 10;
 
       const playerEntries = scoreEntries.filter((s) => s.player_id === player.id);
       const lastUpdate = playerEntries.length ? playerEntries[0].created_at : player.created_at;
@@ -116,30 +148,33 @@ export const repository = {
 
       return {
         ...player,
-        currentWarPoints,
-        totalPoints,
+        bossScores,
+        currentWeekTotalK,
+        totalAccumulatedK,
         lastUpdate,
         pendingCount,
-        belowGoal: player.active && currentWarPoints < minPointsGoal,
+        belowGoal: player.active && currentWeekTotalK < minWeekPointsK,
       };
     });
 
     return {
-      clan,
+      clubSettings,
+      cardCatalog,
       players,
+      playerCards,
       playerStats,
-      wars,
-      phases,
+      weeks,
+      bosses,
       decks,
-      phaseDecks,
+      bossDecks,
       scoreEntries,
       approvedEntries,
       pendingEntries,
       deckVotes,
-      currentWar,
-      currentWarPhases,
-      activePhase,
-      minPointsGoal,
+      currentWeek,
+      currentWeekBosses,
+      minWeekPointsK,
+      bestByPlayerBoss,
     };
   },
 };

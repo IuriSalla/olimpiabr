@@ -1,17 +1,13 @@
 /**
- * Regras centralizadas de autorização (RBAC) do clã Olímpia BR.
+ * Regras centralizadas de autorização (RBAC) do clube Olímpia BR.
  *
  * PONTO DE MIGRAÇÃO SUPABASE:
- * Hoje, `currentUser` vem da sessão simulada (seletor "Entrar como").
- * Quando o Supabase Auth for ativado:
- *  1) `currentUser` será carregado a partir de `supabase.auth.getUser()`
- *     cruzado com o registro correspondente na tabela `players` (via `auth_user_id`).
- *  2) As verificações abaixo continuam servindo para UX (esconder/desabilitar UI),
- *     enquanto a segurança real será garantida no banco pelas políticas RLS
- *     (veja `supabase/schema.sql`).
+ * Em produção, `currentUser` vem de `supabase.auth.getUser()` cruzado com
+ * `players.auth_user_id`, e as mesmas regras são garantidas no banco via RLS
+ * (veja `supabase/schema.sql`).
  */
 
-import { getPhaseStatus } from "./sanitize.js";
+import { getWeekStatus } from "./sanitize.js";
 
 export const ROLES = Object.freeze({
   LIDER: "lider",
@@ -19,17 +15,12 @@ export const ROLES = Object.freeze({
   MEMBRO: "membro",
 });
 
-/**
- * Verifica se o jogador autenticado tem privilégios administrativos (Líder ou Co-líder).
- * @param {{ role?: string, active?: boolean } | null} user
- * @returns {boolean}
- */
 export function isAdmin(user) {
   if (!user || !user.active) return false;
   return user.role === ROLES.LIDER || user.role === ROLES.CO_LIDER;
 }
 
-export function canManageWars(user) {
+export function canManageWeeks(user) {
   return isAdmin(user);
 }
 
@@ -49,24 +40,15 @@ export function canManageBackups(user) {
   return isAdmin(user);
 }
 
-/**
- * O jogador só pode lançar/atualizar a própria pontuação.
- * @param {{ id?: string, active?: boolean } | null} user
- * @param {string} targetPlayerId
- * @returns {boolean}
- */
 export function canSubmitOwnScore(user, targetPlayerId) {
   if (!user || !user.active) return false;
   return user.id === targetPlayerId;
 }
 
 /**
- * O jogador só pode votar ou alterar seu voto enquanto a fase estiver ATIVA.
- * @param {{ id?: string, active?: boolean } | null} user
- * @param {{ start_at: string, end_at: string } | null} phase
- * @returns {boolean}
+ * O membro pode votar ou alterar o voto em um chefe enquanto a semana estiver ATIVA.
  */
-export function canVoteInPhase(user, phase) {
-  if (!user || !user.active || !phase) return false;
-  return getPhaseStatus(phase) === "active";
+export function canVoteInWeek(user, week) {
+  if (!user || !user.active || !week) return false;
+  return getWeekStatus(week) === "active";
 }

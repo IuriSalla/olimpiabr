@@ -1,6 +1,9 @@
 /**
- * Utilitários de sanitização (anti-XSS), formatação pt-BR, datas e exportação.
+ * Sanitização anti-XSS, validação de decks 3-5-8 + variantes,
+ * parser de pontuação em K ("47" ou "47000" -> 47K), datas e CSV.
  */
+
+import { CARD_ROLES, BOSS_DEFINITIONS } from "../data/cardsCatalog.js";
 
 const HTML_ESCAPE_MAP = {
   "&": "&amp;",
@@ -10,22 +13,11 @@ const HTML_ESCAPE_MAP = {
   "'": "&#39;",
 };
 
-/**
- * Escapa caracteres HTML perigosos em qualquer texto informado pelo usuário.
- * @param {unknown} value
- * @returns {string}
- */
 export function escapeHtml(value) {
   if (value === null || value === undefined) return "";
   return String(value).replace(/[&<>"']/g, (ch) => HTML_ESCAPE_MAP[ch]);
 }
 
-/**
- * Valida e normaliza URLs fornecidas pelo usuário (ex.: print de pontuação).
- * Aceita apenas protocolos http:// e https:// para evitar XSS via javascript:.
- * @param {string} rawUrl
- * @returns {string | null}
- */
 export function sanitizeUrl(rawUrl) {
   if (!rawUrl || typeof rawUrl !== "string") return null;
   const trimmed = rawUrl.trim();
@@ -41,21 +33,120 @@ export function sanitizeUrl(rawUrl) {
   }
 }
 
-/**
- * Formata números inteiros no padrão brasileiro (ex.: 12.450).
- * @param {number} value
- * @returns {string}
- */
 export function formatNumber(value) {
   const num = Number(value) || 0;
   return new Intl.NumberFormat("pt-BR").format(Math.round(num));
 }
 
 /**
- * Formata data/hora ISO para leitura curta em pt-BR.
- * @param {string | null | undefined} iso
+ * Converte entrada de pontuação do usuário para valor numérico em K.
+ * Regras:
+ * - "47" ou "47K" -> 47
+ * - "47,5" ou "47.5k" -> 47.5
+ * - "47000" ou "47.000" -> 47
+ * - "81500" -> 81.5
+ * @param {string | number} raw
+ * @returns {number | null}
+ */
+export function parsePointsK(raw) {
+  if (raw === null || raw === undefined) return null;
+  const str = String(raw).trim().toLowerCase();
+  if (!str) return null;
+
+  const hasK = str.endsWith("k");
+  let cleaned = hasK ? str.slice(0, -1).trim() : str;
+
+  // Trata separador de milhar brasileiro (ex.: "47.000" -> "47000")
+  if (/^\d{1,3}(\.\d{3})+$/.test(cleaned)) {
+    cleaned = cleaned.replace(/\./g, "");
+  } else {
+    cleaned = cleaned.replace(",", ".");
+  }
+
+  const num = Number(cleaned);
+  if (!Number.isFinite(num) || num < 0) return null;
+
+  // Se o usuário digitou valor absoluto sem "k" (ex.: 47000), converte para K
+  const inK = !hasK && num >= 1000 ? num / 1000 : num;
+  return Math.round(inK * 10) / 10;
+}
+
+/**
+ * Formata pontos em K de maneira legível (ex.: 64K, 72,5K, 0K).
+ * @param {number} pointsK
  * @returns {string}
  */
+export function formatPointsK(pointsK) {
+  const num = Number(pointsK) || 0;
+  const rounded = Math.round(num * 10) / 10;
+  const formatted = Number.isInteger(rounded)
+    ? new Intl.NumberFormat("pt-BR").format(rounded)
+    : new Intl.NumberFormat("pt-BR", {
+        minimumFractionDigits: 1,
+        maximumFractionDigits: 1,
+      }).format(rounded);
+  return `${formatted}K`;
+}
+
+/**
+ * Valida regras oficiais de deck do Plants on Fire:
+ * - Exatamente 3 cartas de custo 3, 3 de custo 5 e 3 de custo 8 (9 únicas)
+ * - Nunca permitir carta base + variante (I/II/III) juntas no mesmo deck
+ * @param {string[]} cardsCost3
+ * @param {string[]} cardsCost5
+ * @param {string[]} cardsCost8
+ * @param {Array} catalog
+ * @returns {{ valid: boolean, error?: string }}
+ */
+export function validateDeckCards(cardsCost3, cardsCost5, cardsCost8, catalog) {
+  const map = new Map(catalog.map((c) => [c.id, c]));
+
+  const groups = [
+    { cost: 3, list: Array.isArray(cardsCost3) ? cardsCost3 : [] },
+    { cost: 5, list: Array.isArray(cardsCost5) ? cardsCost5 : [] },
+    { cost: 8, list: Array.isArray(cardsCost8) ? cardsCost8 : [] },
+  ];
+
+  const seenIds = new Set();
+  const seenBaseRoots = new Set();
+
+  for (const g of groups) {
+    if (g.list.length !== 3) {
+      return {
+        valid: false,
+        error: `O deck precisa ter exatamente 3 cartas de custo ${g.cost} (atual: ${g.list.length}).`,
+      };
+    }
+    for (const cardId of g.list) {
+      const card = map.get(cardId);
+      if (!card) {
+        return { valid: false, error: `Carta não encontrada no catálogo: ${cardId}.` };
+      }
+      if (card.cost !== g.cost) {
+        return {
+          valid: false,
+          error: `"${card.name}" é de custo ${card.cost}, mas foi colocada no grupo de custo ${g.cost}.`,
+        };
+      }
+      if (seenIds.has(card.id)) {
+        return { valid: false, error: `A carta "${card.name}" está duplicada no deck.` };
+      }
+      seenIds.add(card.id);
+
+      const rootId = card.base_card_id || card.id;
+      if (seenBaseRoots.has(rootId)) {
+        return {
+          valid: false,
+          error: `Não é permitido usar uma carta base e sua variante juntas ("${card.name}").`,
+        };
+      }
+      seenBaseRoots.add(rootId);
+    }
+  }
+
+  return { valid: true };
+}
+
 export function formatDateTime(iso) {
   if (!iso) return "—";
   const date = new Date(iso);
@@ -69,11 +160,6 @@ export function formatDateTime(iso) {
   }).format(date);
 }
 
-/**
- * Formata data curta (DD/MM).
- * @param {string | null | undefined} iso
- * @returns {string}
- */
 export function formatShortDate(iso) {
   if (!iso) return "—";
   const date = new Date(iso);
@@ -84,11 +170,6 @@ export function formatShortDate(iso) {
   }).format(date);
 }
 
-/**
- * Converte ISO para valor aceito por <input type="datetime-local">.
- * @param {string | null | undefined} iso
- * @returns {string}
- */
 export function toDatetimeLocalValue(iso) {
   if (!iso) return "";
   const date = new Date(iso);
@@ -99,11 +180,6 @@ export function toDatetimeLocalValue(iso) {
   )}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
-/**
- * Converte valor de <input type="datetime-local"> para ISO UTC.
- * @param {string} localStr
- * @returns {string | null}
- */
 export function fromDatetimeLocalValue(localStr) {
   if (!localStr) return null;
   const date = new Date(localStr);
@@ -111,26 +187,16 @@ export function fromDatetimeLocalValue(localStr) {
   return date.toISOString();
 }
 
-/**
- * Retorna o status temporal de uma fase com base em start_at e end_at.
- * @param {{ start_at: string, end_at: string }} phase
- * @param {number} [nowMs]
- * @returns {'past' | 'active' | 'upcoming'}
- */
-export function getPhaseStatus(phase, nowMs = Date.now()) {
-  const start = new Date(phase.start_at).getTime();
-  const end = new Date(phase.end_at).getTime();
+export function getWeekStatus(week, nowMs = Date.now()) {
+  if (!week) return "finished";
+  if (week.status === "finished") return "finished";
+  const start = new Date(week.start_at).getTime();
+  const end = new Date(week.end_at).getTime();
   if (nowMs < start) return "upcoming";
-  if (nowMs > end) return "past";
+  if (nowMs > end) return "finished";
   return "active";
 }
 
-/**
- * Formata contagem regressiva até um timestamp ISO.
- * @param {string} targetIso
- * @param {number} [nowMs]
- * @returns {string}
- */
 export function formatCountdown(targetIso, nowMs = Date.now()) {
   const diff = new Date(targetIso).getTime() - nowMs;
   if (Number.isNaN(diff) || diff <= 0) return "00h 00m 00s";
@@ -167,6 +233,39 @@ export function roleBadgeClass(role) {
       return "badge-warning";
     default:
       return "badge-neutral";
+  }
+}
+
+export function rarityLabel(rarity) {
+  switch (rarity) {
+    case "L":
+      return "Lendária";
+    case "E":
+      return "Épica";
+    default:
+      return "Rara";
+  }
+}
+
+export function tierLabel(tier) {
+  switch (tier) {
+    case "iniciante":
+      return "Iniciante";
+    case "avancado":
+      return "Avançado";
+    default:
+      return "Intermediário";
+  }
+}
+
+export function tierBadgeClass(tier) {
+  switch (tier) {
+    case "iniciante":
+      return "badge-green";
+    case "avancado":
+      return "badge-fire";
+    default:
+      return "badge-info";
   }
 }
 
@@ -214,10 +313,10 @@ export function scoreStatusBadgeClass(status) {
   }
 }
 
-export function warStatusLabel(status) {
+export function weekStatusLabel(status) {
   switch (status) {
     case "active":
-      return "Em andamento";
+      return "Semana ativa";
     case "upcoming":
       return "Agendada";
     default:
@@ -225,7 +324,7 @@ export function warStatusLabel(status) {
   }
 }
 
-export function warStatusBadgeClass(status) {
+export function weekStatusBadgeClass(status) {
   switch (status) {
     case "active":
       return "badge-fire";
@@ -236,18 +335,33 @@ export function warStatusBadgeClass(status) {
   }
 }
 
-/**
- * Gera um identificador legível e único para registros no mock.
- * Ao migrar para Supabase/Postgres, o banco gera UUID automaticamente.
- */
+export function bossMeta(bossKey) {
+  return (
+    BOSS_DEFINITIONS[bossKey] || {
+      key: bossKey,
+      name: bossKey,
+      shortName: bossKey,
+      emblem: "🐞",
+    }
+  );
+}
+
+const ROLE_META_MAP = new Map(CARD_ROLES.map((r) => [r.id, r]));
+
+export function tagLabel(tagId) {
+  return ROLE_META_MAP.get(tagId)?.label || tagId;
+}
+
+export function cardRoleEmoji(tags = []) {
+  const first = tags[0];
+  return ROLE_META_MAP.get(first)?.emoji || "🌿";
+}
+
 export function generateId(prefix = "id") {
   const rand = Math.random().toString(36).slice(2, 8);
   return `${prefix}_${Date.now().toString(36)}_${rand}`;
 }
 
-/**
- * Escapa uma célula para exportação segura em CSV.
- */
 export function csvEscape(value) {
   const str = value === null || value === undefined ? "" : String(value);
   if (/[",\n\r;]/.test(str)) {
@@ -256,9 +370,6 @@ export function csvEscape(value) {
   return str;
 }
 
-/**
- * Dispara download de um arquivo gerado no navegador.
- */
 export function downloadFile(filename, content, mimeType = "text/plain;charset=utf-8") {
   const blob = new Blob([content], { type: mimeType });
   const url = URL.createObjectURL(blob);

@@ -1,12 +1,15 @@
 /**
- * Página de Detalhe do Jogador — Gráficos de evolução (Chart.js) e histórico.
+ * Página de Detalhe do Membro — Evolução semanal (Chart.js), Power %,
+ * marcos de troféus, níveis de cartas-chave e histórico de pontuações.
  */
 
 import { repository } from "../data/repository.js";
 import {
+  bossMeta,
   escapeHtml,
   formatDateTime,
   formatNumber,
+  formatPointsK,
   roleBadgeClass,
   roleLabel,
   sanitizeUrl,
@@ -14,15 +17,13 @@ import {
   scoreStatusLabel,
 } from "../utils/sanitize.js";
 import { icon } from "../components/icons.js";
+import { renderCardChip } from "../components/cardChip.js";
 
 export async function renderPlayerDetailPage(container, { params }) {
   const playerId = params?.id;
-  const [ctx, trophyHistory] = await Promise.all([
-    repository.getDashboardContext(),
-    playerId ? repository.getPlayerTrophyHistory(playerId) : Promise.resolve([]),
-  ]);
-
+  const ctx = await repository.getDashboardContext();
   const player = ctx.playerStats.find((p) => p.id === playerId);
+
   if (!player) {
     container.innerHTML = `
       <section class="page-section">
@@ -35,49 +36,49 @@ export async function renderPlayerDetailPage(container, { params }) {
     return;
   }
 
-  const phaseMap = new Map(ctx.phases.map((ph) => [ph.id, ph]));
-  const warMap = new Map(ctx.wars.map((w) => [w.id, w]));
+  const cardMap = new Map(ctx.cardCatalog.map((c) => [c.id, c]));
+  const bossMap = new Map(ctx.bosses.map((b) => [b.id, b]));
+  const weekMap = new Map(ctx.weeks.map((w) => [w.id, w]));
+  const deckMap = new Map(ctx.decks.map((d) => [d.id, d]));
 
   const playerEntries = ctx.scoreEntries.filter((s) => s.player_id === player.id);
-  const approvedEntries = playerEntries.filter((s) => s.status === "approved");
+  const myKeyCards = ctx.playerCards.filter((pc) => pc.player_id === player.id);
 
-  const orderedPhases = [...ctx.phases].sort(
+  // Série cronológica semanal (melhor soma dos 3 chefes em K por semana)
+  const orderedWeeks = [...ctx.weeks].sort(
     (a, b) => new Date(a.start_at).getTime() - new Date(b.start_at).getTime()
   );
-  const pointsSeriesLabels = [];
-  const pointsSeriesValues = [];
 
-  orderedPhases.forEach((ph) => {
-    const entry = approvedEntries.find((e) => e.phase_id === ph.id);
-    if (entry) {
-      const war = warMap.get(ph.war_id);
-      const shortWar = war ? war.name.split("—")[0].trim() : "Guerra";
-      pointsSeriesLabels.push(`${shortWar} · F${ph.order}`);
-      pointsSeriesValues.push(entry.points);
-    }
-  });
-
-  const warSummaries = ctx.wars.map((w) => {
-    const warPhases = ctx.phases.filter((ph) => ph.war_id === w.id);
-    const phaseIds = new Set(warPhases.map((ph) => ph.id));
-    const entries = approvedEntries.filter((e) => phaseIds.has(e.phase_id));
-    const total = entries.reduce((acc, e) => acc + e.points, 0);
+  const weeklyRows = orderedWeeks.map((wk) => {
+    const wkBosses = ctx.bosses.filter((b) => b.week_id === wk.id);
+    const byKey = { capn_beetlejuice: 0, queen_wasp: 0, golden_beetle: 0 };
+    wkBosses.forEach((b) => {
+      byKey[b.boss_key] = ctx.bestByPlayerBoss.get(`${player.id}::${b.id}`) || 0;
+    });
+    const totalK =
+      Math.round((byKey.capn_beetlejuice + byKey.queen_wasp + byKey.golden_beetle) * 10) / 10;
     return {
-      war: w,
-      phasesPlayed: entries.length,
-      totalPhases: warPhases.length,
-      total,
-      metGoal: total >= (w.min_points_goal || ctx.minPointsGoal),
+      week: wk,
+      byKey,
+      totalK,
+      metGoal: totalK >= (wk.min_points_k || ctx.minWeekPointsK),
     };
   });
+
+  // Marcos de troféus reais do Plants on Fire
+  const milestones = [
+    { label: "Co-op (300+)", unlocked: player.trophies >= 300 },
+    { label: "Clube (550+)", unlocked: player.trophies >= 550 },
+    { label: "Variantes & Rumble (700+)", unlocked: player.trophies >= 700 },
+  ];
 
   container.innerHTML = `
     <section class="page-section">
       <div>
-        <a href="#/players" class="btn btn-ghost btn-sm" style="margin-bottom:0.5rem; padding-left:0;">
+        <a href="#/players" class="btn btn-ghost btn-sm" style="margin-bottom:0.45rem; padding-left:0;">
           ${icon("arrowLeft", 15)} Voltar para Jogadores
         </a>
-        <div style="display:flex; flex-wrap:wrap; align-items:center; gap:0.55rem;">
+        <div style="display:flex; flex-wrap:wrap; align-items:center; gap:0.5rem;">
           <h1 class="page-title">${escapeHtml(player.nickname)}</h1>
           <span class="badge ${roleBadgeClass(player.role)}">${roleLabel(player.role)}</span>
           ${
@@ -88,121 +89,151 @@ export async function renderPlayerDetailPage(container, { params }) {
               : `<span class="badge badge-green">Na meta</span>`
           }
         </div>
-      </div>
-
-      <div class="grid-kpi">
-        <div class="kpi-card">
-          <span class="kpi-label">Nível</span>
-          <span class="kpi-value mono">${formatNumber(player.level)}</span>
-        </div>
-        <div class="kpi-card">
-          <span class="kpi-label">Troféus</span>
-          <span class="kpi-value accent-fire mono">${formatNumber(player.trophies)}</span>
-        </div>
-        <div class="kpi-card">
-          <span class="kpi-label">Guerra Atual</span>
-          <span class="kpi-value accent-green mono">${formatNumber(player.currentWarPoints)}</span>
-          <span class="kpi-meta">Meta ${formatNumber(ctx.minPointsGoal)}</span>
-        </div>
-        <div class="kpi-card">
-          <span class="kpi-label">Acumulados</span>
-          <span class="kpi-value mono">${formatNumber(player.totalPoints)}</span>
-          <span class="kpi-meta">${approvedEntries.length} fases</span>
-        </div>
-      </div>
-
-      <div class="grid-2">
-        <div class="card">
-          <div class="card-header">
-            <h2 class="card-title">${icon("chart", 16)} Pontos por Fase</h2>
-          </div>
-          ${
-            pointsSeriesValues.length > 0
-              ? `<div class="chart-box"><canvas id="player-points-chart" aria-label="Evolução de pontos"></canvas></div>`
-              : `<div class="empty-state">Sem pontuações aprovadas ainda.</div>`
-          }
-        </div>
-
-        <div class="card">
-          <div class="card-header">
-            <h2 class="card-title">${icon("trophy", 16)} Evolução de Troféus</h2>
-          </div>
-          ${
-            trophyHistory.length > 0
-              ? `<div class="chart-box"><canvas id="player-trophies-chart" aria-label="Evolução de troféus"></canvas></div>`
-              : `<div class="empty-state">Sem histórico de troféus.</div>`
-          }
-        </div>
-      </div>
-
-      <div class="card">
-        <div class="card-header">
-          <h2 class="card-title">Histórico de Guerras</h2>
-        </div>
-        <div class="grid-2">
-          ${warSummaries
+        <div style="display:flex; flex-wrap:wrap; gap:0.35rem; margin-top:0.5rem;">
+          ${milestones
             .map(
-              (ws) => `
-            <div class="deck-card">
-              <div style="display:flex; justify-content:space-between; align-items:center; gap:0.5rem;">
-                <strong>${escapeHtml(ws.war.name)}</strong>
-                <span class="badge ${ws.metGoal ? "badge-green" : "badge-danger"}">
-                  ${ws.metGoal ? "Meta batida" : "Abaixo"}
-                </span>
-              </div>
-              <div style="display:flex; justify-content:space-between; align-items:baseline;">
-                <span class="card-muted">${ws.phasesPlayed}/${ws.totalPhases} fases</span>
-                <span class="mono" style="font-size:1.1rem; font-weight:700; color:var(--brand-green-bright);">
-                  ${formatNumber(ws.total)} pts
-                </span>
-              </div>
-            </div>
-          `
+              (m) =>
+                `<span class="badge ${m.unlocked ? "badge-green" : "badge-neutral"}">${
+                  m.unlocked ? "✓ " : ""
+                }${m.label}</span>`
             )
             .join("")}
         </div>
       </div>
 
+      <div class="grid-kpi">
+        <div class="kpi-card">
+          <span class="kpi-label">Power da Conta</span>
+          <span class="kpi-value accent-fire mono">${player.account_power_pct}%</span>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">Troféus</span>
+          <span class="kpi-value mono">${formatNumber(player.trophies)}</span>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">Semana Atual</span>
+          <span class="kpi-value accent-green mono">${formatPointsK(player.currentWeekTotalK)}</span>
+          <span class="kpi-meta">Meta ${formatPointsK(ctx.minWeekPointsK)}</span>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">Acumulado</span>
+          <span class="kpi-value mono">${formatPointsK(player.totalAccumulatedK)}</span>
+        </div>
+      </div>
+
+      <!-- Gráfico de evolução semanal + cartas-chave -->
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">${icon("chart", 16)} Evolução Semanal (em K)</h2>
+          </div>
+          <div class="chart-box">
+            <canvas id="player-weekly-chart" aria-label="Gráfico de pontos semanais em K"></canvas>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">Resumo por Semana</h2>
+          </div>
+          <div style="display:flex; flex-direction:column; gap:0.55rem;">
+            ${weeklyRows
+              .map(
+                (r) => `
+              <div class="deck-card" style="padding:0.8rem;">
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:0.5rem;">
+                  <strong>${escapeHtml(r.week.label)}</strong>
+                  <span class="badge ${r.metGoal ? "badge-green" : "badge-danger"}">
+                    ${formatPointsK(r.totalK)}
+                  </span>
+                </div>
+                <div class="card-muted mono" style="font-size:0.76rem; display:flex; flex-wrap:wrap; gap:0.75rem;">
+                  <span>Beetlejuice: ${formatPointsK(r.byKey.capn_beetlejuice)}</span>
+                  <span>Wasp: ${formatPointsK(r.byKey.queen_wasp)}</span>
+                  <span>G. Beetle: ${formatPointsK(r.byKey.golden_beetle)}</span>
+                </div>
+              </div>
+            `
+              )
+              .join("")}
+          </div>
+
+          ${
+            myKeyCards.length > 0
+              ? `
+            <hr class="divider" style="margin:1rem 0 0.75rem;" />
+            <div style="font-size:0.8rem; font-weight:700; color:var(--text-secondary); margin-bottom:0.45rem;">
+              Cartas-chave registradas
+            </div>
+            <div style="display:flex; flex-wrap:wrap; gap:0.45rem;">
+              ${myKeyCards
+                .map((pc) => {
+                  const card = cardMap.get(pc.card_id);
+                  return `<span style="display:inline-flex; align-items:center; gap:0.3rem;">${renderCardChip(
+                    card,
+                    { showCost: true }
+                  )}<span class="badge badge-neutral mono">Nv.${pc.level}</span></span>`;
+                })
+                .join("")}
+            </div>
+          `
+              : ""
+          }
+        </div>
+      </div>
+
+      <!-- Lançamentos Detalhados -->
       <div class="card">
         <div class="card-header">
-          <h2 class="card-title">Lançamentos</h2>
-          <span class="badge badge-neutral">${playerEntries.length}</span>
+          <h2 class="card-title">Histórico de Pontuações (${playerEntries.length})</h2>
         </div>
         ${
           playerEntries.length === 0
-            ? `<div class="empty-state">Nenhum lançamento encontrado.</div>`
+            ? `<div class="empty-state">Nenhum lançamento registrado.</div>`
             : `
           <div class="table-wrap">
             <table class="data-table">
               <thead>
                 <tr>
-                  <th>Fase</th>
+                  <th>Semana / Chefe</th>
                   <th>Pontos</th>
+                  <th>Deck</th>
                   <th>Status</th>
-                  <th>Observação</th>
+                  <th>Notas / Print</th>
                   <th>Data</th>
                 </tr>
               </thead>
               <tbody>
                 ${playerEntries
                   .map((e) => {
-                    const ph = phaseMap.get(e.phase_id);
-                    const safeProof = sanitizeUrl(e.proof_url);
+                    const boss = bossMap.get(e.boss_id);
+                    const week = boss ? weekMap.get(boss.week_id) : null;
+                    const meta = boss ? bossMeta(boss.boss_key) : null;
+                    const deck = e.deck_id ? deckMap.get(e.deck_id) : null;
+                    const safeUrl = sanitizeUrl(e.screenshot_url);
                     return `
                     <tr>
-                      <td><strong>${escapeHtml(ph ? ph.name : "Fase removida")}</strong></td>
-                      <td class="mono" style="font-weight:700;">${formatNumber(e.points)}</td>
                       <td>
-                        <span class="badge ${scoreStatusBadgeClass(e.status)}">
-                          ${scoreStatusLabel(e.status)}
-                        </span>
+                        <strong>${meta ? `${meta.emblem} ${escapeHtml(meta.name)}` : "—"}</strong>
+                        <div class="card-muted" style="font-size:0.75rem;">${escapeHtml(
+                          week ? week.label : ""
+                        )}</div>
                       </td>
-                      <td class="card-muted">
-                        ${escapeHtml(e.note || "—")}
+                      <td class="mono" style="font-weight:700;">${formatPointsK(e.points_k)}</td>
+                      <td class="card-muted">${escapeHtml(deck ? deck.name : "—")}</td>
+                      <td>
+                        <span class="badge ${scoreStatusBadgeClass(e.status)}">${scoreStatusLabel(
+                      e.status
+                    )}</span>
+                      </td>
+                      <td class="card-muted" style="font-size:0.8rem;">
+                        ${escapeHtml(
+                          [e.hp_lost_note, e.note].filter(Boolean).join(" · ") || "—"
+                        )}
                         ${
-                          safeProof
+                          safeUrl
                             ? ` · <a href="${escapeHtml(
-                                safeProof
+                                safeUrl
                               )}" target="_blank" rel="noopener noreferrer" class="proof-link">Print ${icon(
                                 "link",
                                 12
@@ -210,7 +241,7 @@ export async function renderPlayerDetailPage(container, { params }) {
                             : ""
                         }
                       </td>
-                      <td class="mono card-muted" style="font-size:0.78rem;">${formatDateTime(
+                      <td class="mono card-muted" style="font-size:0.76rem;">${formatDateTime(
                         e.created_at
                       )}</td>
                     </tr>
@@ -226,76 +257,59 @@ export async function renderPlayerDetailPage(container, { params }) {
     </section>
   `;
 
-  const charts = [];
+  let chart = null;
   if (typeof window.Chart !== "undefined") {
-    const commonOptions = {
-      responsive: true,
-      maintainAspectRatio: false,
-      plugins: { legend: { display: false } },
-      scales: {
-        x: {
-          ticks: { color: "#9cb2a4", font: { size: 11 } },
-          grid: { color: "rgba(156, 178, 164, 0.07)" },
-        },
-        y: {
-          ticks: { color: "#9cb2a4", font: { size: 11 } },
-          grid: { color: "rgba(156, 178, 164, 0.07)" },
-        },
-      },
-    };
+    const canvas = document.getElementById("player-weekly-chart");
+    const isLight = document.documentElement.getAttribute("data-theme") === "light";
+    const tickColor = isLight ? "#425a4b" : "#9cb2a4";
+    const gridColor = isLight ? "rgba(17, 31, 22, 0.08)" : "rgba(156, 178, 164, 0.08)";
 
-    const ptsCanvas = document.getElementById("player-points-chart");
-    if (ptsCanvas && pointsSeriesValues.length > 0) {
-      charts.push(
-        new window.Chart(ptsCanvas, {
-          type: "line",
-          data: {
-            labels: pointsSeriesLabels,
-            datasets: [
-              {
-                label: "Pontos",
-                data: pointsSeriesValues,
-                borderColor: "#22c55e",
-                backgroundColor: "rgba(34, 197, 94, 0.14)",
-                fill: true,
-                tension: 0.3,
-                pointRadius: 3.5,
-                pointBackgroundColor: "#4ade80",
+    if (canvas && weeklyRows.length > 0) {
+      chart = new window.Chart(canvas, {
+        type: "line",
+        data: {
+          labels: weeklyRows.map((r) => r.week.label),
+          datasets: [
+            {
+              label: "Total semanal (K)",
+              data: weeklyRows.map((r) => r.totalK),
+              borderColor: "#f97316",
+              backgroundColor: "rgba(249, 115, 22, 0.16)",
+              fill: true,
+              tension: 0.3,
+              pointRadius: 4.5,
+              pointBackgroundColor: "#22c55e",
+            },
+          ],
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: { display: false },
+            tooltip: {
+              callbacks: {
+                label: (ctxItem) => ` ${formatPointsK(ctxItem.parsed.y)}`,
               },
-            ],
+            },
           },
-          options: commonOptions,
-        })
-      );
-    }
-
-    const trCanvas = document.getElementById("player-trophies-chart");
-    if (trCanvas && trophyHistory.length > 0) {
-      charts.push(
-        new window.Chart(trCanvas, {
-          type: "line",
-          data: {
-            labels: trophyHistory.map((h) => h.label),
-            datasets: [
-              {
-                label: "Troféus",
-                data: trophyHistory.map((h) => h.trophies),
-                borderColor: "#f97316",
-                backgroundColor: "rgba(249, 115, 22, 0.14)",
-                fill: true,
-                tension: 0.3,
-                pointRadius: 3.5,
-                pointBackgroundColor: "#fb923c",
+          scales: {
+            x: { ticks: { color: tickColor }, grid: { color: gridColor } },
+            y: {
+              beginAtZero: true,
+              ticks: {
+                color: tickColor,
+                callback: (v) => `${v}K`,
               },
-            ],
+              grid: { color: gridColor },
+            },
           },
-          options: commonOptions,
-        })
-      );
+        },
+      });
     }
   }
 
   return () => {
-    charts.forEach((c) => c.destroy());
+    if (chart) chart.destroy();
   };
 }

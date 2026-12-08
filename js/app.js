@@ -1,7 +1,7 @@
 /**
- * Ponto de entrada da aplicação Olímpia BR — Plants On Fire.
- * Roteamento via hash (#/home, #/players, #/players/:id, #/phases, #/player, #/admin)
- * garantindo funcionamento 100% estático no GitHub Pages sem regras de servidor.
+ * Ponto de entrada da aplicação Olímpia BR — Plants on Fire (Corrida do Clube).
+ * Roteamento hash: #/home, #/players, #/players/:id, #/race, #/race/:bossKey,
+ * #/cards, #/player, #/admin.
  */
 
 import { repository } from "./data/repository.js";
@@ -10,7 +10,8 @@ import { showToast } from "./components/toast.js";
 import { renderHomePage } from "./pages/home.js";
 import { renderPlayersPage } from "./pages/players.js";
 import { renderPlayerDetailPage } from "./pages/playerDetail.js";
-import { renderPhasesPage } from "./pages/phases.js";
+import { renderRacePage } from "./pages/race.js";
+import { renderCardsPage } from "./pages/cards.js";
 import { renderPlayerPanelPage } from "./pages/playerPanel.js";
 import { renderAdminPage } from "./pages/admin.js";
 
@@ -29,13 +30,21 @@ function parseRoute() {
     };
   }
 
+  if (root === "race") {
+    return {
+      navKey: "race",
+      page: "race",
+      params: { bossKey: segments[1] ? decodeURIComponent(segments[1]) : null },
+    };
+  }
+
   switch (root) {
     case "home":
       return { navKey: "home", page: "home", params: {} };
     case "players":
       return { navKey: "players", page: "players", params: {} };
-    case "phases":
-      return { navKey: "phases", page: "phases", params: {} };
+    case "cards":
+      return { navKey: "cards", page: "cards", params: {} };
     case "player":
       return { navKey: "player", page: "player", params: {} };
     case "admin":
@@ -75,9 +84,12 @@ async function renderApp() {
         await repository.setCurrentSessionPlayerId(playerId);
         const chosen = players.find((p) => p.id === playerId);
         if (chosen) {
-          showToast(`Sessão simulada: ${chosen.nickname}`, "info", 2400);
+          showToast(`Sessão simulada: ${chosen.nickname}`, "info", 2200);
         }
         await renderApp();
+      },
+      onThemeChanged: () => {
+        renderApp();
       },
     });
 
@@ -98,8 +110,11 @@ async function renderApp() {
       case "playerDetail":
         cleanup = await renderPlayerDetailPage(mainEl, pageContext);
         break;
-      case "phases":
-        cleanup = await renderPhasesPage(mainEl, pageContext);
+      case "race":
+        cleanup = await renderRacePage(mainEl, pageContext);
+        break;
+      case "cards":
+        cleanup = await renderCardsPage(mainEl, pageContext);
         break;
       case "player":
         cleanup = await renderPlayerPanelPage(mainEl, pageContext);
@@ -121,7 +136,7 @@ async function renderApp() {
     mainEl.innerHTML = `
       <section class="page-section">
         <div class="alert alert-danger" role="alert">
-          <span>Ocorreu um erro ao carregar os dados do painel. Recarregue a página ou restaure o armazenamento local.</span>
+          <span>Ocorreu um erro ao carregar o painel. Recarregue a página ou restaure os dados locais.</span>
         </div>
       </section>
     `;
