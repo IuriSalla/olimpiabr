@@ -108,6 +108,10 @@ export function evaluatePlayerGoals(pointsK, settings = {}) {
   if (hit2) achieved.push(2);
   if (hit3) achieved.push(3);
 
+  const pct1 = Math.min(100, Math.round((pts / Math.max(0.1, g1)) * 100));
+  const pct2 = Math.min(100, Math.round((pts / Math.max(0.1, g2)) * 100));
+  const pct3 = Math.min(100, Math.round((pts / Math.max(0.1, g3)) * 100));
+
   const nextGoalNumber = !hit1 ? 1 : !hit2 ? 2 : !hit3 ? 3 : null;
   const nextGoalTargetK = nextGoalNumber === 1 ? g1 : nextGoalNumber === 2 ? g2 : g3;
   const progressPct =
@@ -118,6 +122,10 @@ export function evaluatePlayerGoals(pointsK, settings = {}) {
   return {
     pointsK: pts,
     goals: [g1, g2, g3],
+    pcts: [pct1, pct2, pct3],
+    pct1,
+    pct2,
+    pct3,
     hit1,
     hit2,
     hit3,
@@ -145,6 +153,46 @@ export function renderGoalBadgesHtml(goalInfo) {
   return `<span class="goal-badges" aria-label="Metas alcançadas">${goalInfo.achieved
     .map((n) => `<span class="badge badge-goal-${n}">Meta ${n} ✓</span>`)
     .join("")}</span>`;
+}
+
+/**
+ * Renderiza as 3 barras de progresso simultâneas (Rumo à Meta 1, Meta 2 e Meta 3).
+ * @param {ReturnType<typeof evaluatePlayerGoals>} goalInfo
+ * @param {{ showTargets?: boolean, compact?: boolean }} [opts]
+ */
+export function renderThreeGoalBarsHtml(goalInfo, { showTargets = false, compact = false } = {}) {
+  if (!goalInfo) return "";
+  const items = [
+    { num: 1, pct: goalInfo.pct1, hit: goalInfo.hit1, target: goalInfo.goals[0] },
+    { num: 2, pct: goalInfo.pct2, hit: goalInfo.hit2, target: goalInfo.goals[1] },
+    { num: 3, pct: goalInfo.pct3, hit: goalInfo.hit3, target: goalInfo.goals[2] },
+  ];
+
+  return `
+    <div class="goal-bars-stack">
+      ${items
+        .map(
+          (item) => `
+        <div class="goal-bar-item">
+          <div class="goal-progress-head">
+            <span class="card-muted">
+              Rumo à Meta ${item.num}${showTargets ? ` (${formatPointsK(item.target)})` : ""}${
+            item.hit ? " ✓" : ""
+          }
+            </span>
+            <strong class="mono">${item.pct}%</strong>
+          </div>
+          <div class="progress-track ${compact ? "track-sm" : ""}" aria-label="Rumo à Meta ${
+            item.num
+          }: ${item.pct}%">
+            <div class="progress-fill fill-m${item.num}" style="width:${item.pct}%;"></div>
+          </div>
+        </div>
+      `
+        )
+        .join("")}
+    </div>
+  `;
 }
 
 /**

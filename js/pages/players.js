@@ -11,6 +11,7 @@ import {
   formatNumber,
   formatPointsK,
   renderGoalBadgesHtml,
+  renderThreeGoalBarsHtml,
   roleBadgeClass,
   roleLabel,
 } from "../utils/sanitize.js";
@@ -132,17 +133,7 @@ export async function renderPlayersPage(container) {
                   </td>
                   <td>
                     <div class="goal-progress-cell">
-                      <div class="goal-progress-head">
-                        <span class="card-muted">${
-                          g.nextGoalNumber === null
-                            ? "Todas batidas"
-                            : `Rumo à Meta ${g.nextGoalNumber}`
-                        }</span>
-                        <strong class="mono">${g.progressPct}%</strong>
-                      </div>
-                      <div class="progress-track" aria-label="${escapeHtml(g.progressLabel)}">
-                        <div class="progress-fill" style="width:${g.progressPct}%;"></div>
-                      </div>
+                      ${renderThreeGoalBarsHtml(g, { compact: true })}
                     </div>
                   </td>
                   <td class="mono" style="font-weight:700; color:${

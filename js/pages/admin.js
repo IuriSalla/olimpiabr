@@ -101,7 +101,7 @@ export async function renderAdminPage(container, { currentUser, refreshApp }) {
         <div>
           <h1 class="page-title">Administração</h1>
           <p class="page-subtitle">
-            Conectado como <strong>${escapeHtml(currentUser.nickname)}</strong> · Administrador do clube.
+            Conectado como <strong>${escapeHtml(currentUser.nickname)}</strong> · Administrador do painel.
           </p>
         </div>
 

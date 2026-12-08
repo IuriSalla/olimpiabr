@@ -14,6 +14,7 @@ import {
   getWeekStatus,
   parsePointsK,
   renderGoalBadgesHtml,
+  renderThreeGoalBarsHtml,
   sanitizeUrl,
   scoreStatusBadgeClass,
   scoreStatusLabel,
@@ -75,19 +76,11 @@ export async function renderPlayerPanelPage(container, { currentUser, refreshApp
             <h1 class="page-title">Olá, ${escapeHtml(currentUser.nickname)}</h1>
             ${renderGoalBadgesHtml(myStats.goalInfo)}
           </div>
-          <p class="page-subtitle">
+          <p class="page-subtitle" style="margin-bottom:0.55rem;">
             ${escapeHtml(currentWeek ? currentWeek.label : "Corrida do Clube")} ·
             Total: <strong class="mono">${formatPointsK(myStats.currentWeekTotalK)}</strong>
-            (${escapeHtml(myStats.goalInfo.progressLabel)})
           </p>
-          <div class="progress-track" style="margin-top:0.45rem;">
-            <div class="progress-fill" style="width:${myStats.goalInfo.progressPct}%;"></div>
-          </div>
-          <div class="card-muted mono" style="font-size:0.72rem; margin-top:0.3rem;">
-            Meta 1: ${formatPointsK(generalGoals.goal_1_k)} · Meta 2: ${formatPointsK(
-    generalGoals.goal_2_k
-  )} · Meta 3: ${formatPointsK(generalGoals.goal_3_k)}
-          </div>
+          ${renderThreeGoalBarsHtml(myStats.goalInfo, { showTargets: true })}
         </div>
       </div>
 

@@ -1220,18 +1220,47 @@
 }
 
 .goal-progress-cell {
-  min-width: 135px;
+  min-width: 165px;
   display: flex;
   flex-direction: column;
-  gap: 0.28rem;
+  gap: 0.34rem;
+}
+
+.goal-bars-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 0.38rem;
+  width: 100%;
+}
+
+.goal-bar-item {
+  display: flex;
+  flex-direction: column;
+  gap: 0.16rem;
 }
 
 .goal-progress-head {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 0.4rem;
-  font-size: 0.74rem;
+  gap: 0.45rem;
+  font-size: 0.72rem;
+}
+
+.progress-track.track-sm {
+  height: 5px;
+}
+
+.progress-fill.fill-m1 {
+  background: var(--brand-green);
+}
+
+.progress-fill.fill-m2 {
+  background: var(--status-info);
+}
+
+.progress-fill.fill-m3 {
+  background: var(--grad-fire);
 }
 
 .clan-emblem-lg {

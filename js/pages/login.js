@@ -1,7 +1,7 @@
 /**
  * Tela de Login limpa [Jogador | Admin].
- * - Jogador: escolhe ou informa o apelido e entra direto no painel enxuto.
- * - Admin: 1 conta administrativa protegida por senha (validada via repository.verifyAdminPassword).
+ * - Jogador: escolhe um jogador cadastrado e entra direto no painel enxuto.
+ * - Admin: 1 conta administrativa protegida por senha.
  */
 
 import { repository } from "../data/repository.js";
@@ -52,37 +52,20 @@ export async function renderLoginPage(container, { onLoggedIn }) {
 
           ${
             loginTab === "player"
-              ? `
+              ? activeMembers.length === 0
+                ? `<div class="empty-state" style="padding:1rem 0;">Nenhum jogador cadastrado ainda. Peça ao administrador para cadastrar seu perfil.</div>`
+                : `
             <form id="player-login-form" class="form-grid">
-              ${
-                activeMembers.length > 0
-                  ? `
-                <div class="field">
-                  <label for="login-player-select">Escolha seu apelido</label>
-                  <select id="login-player-select" name="player_id" class="select">
-                    ${activeMembers
-                      .map(
-                        (m) =>
-                          `<option value="${escapeHtml(m.id)}">${escapeHtml(m.nickname)}</option>`
-                      )
-                      .join("")}
-                    <option value="__new__">+ Entrar com outro apelido…</option>
-                  </select>
-                </div>
-              `
-                  : ""
-              }
-
-              <div class="field" id="new-nick-wrap" ${activeMembers.length > 0 ? "hidden" : ""}>
-                <label for="login-new-nick">Seu apelido no jogo</label>
-                <input
-                  id="login-new-nick"
-                  name="new_nickname"
-                  type="text"
-                  maxlength="28"
-                  class="input"
-                  placeholder="Digite seu apelido…"
-                />
+              <div class="field">
+                <label for="login-player-select">Escolha seu perfil</label>
+                <select id="login-player-select" name="player_id" class="select">
+                  ${activeMembers
+                    .map(
+                      (m) =>
+                        `<option value="${escapeHtml(m.id)}">${escapeHtml(m.nickname)}</option>`
+                    )
+                    .join("")}
+                </select>
               </div>
 
               <button type="submit" class="btn btn-primary" style="width:100%;">
@@ -114,7 +97,7 @@ export async function renderLoginPage(container, { onLoggedIn }) {
                   ${icon("shield", 16)}
                   <div>
                     <strong>${escapeHtml(activeAdmins[0].nickname)}</strong>
-                    <div class="card-muted" style="font-size:0.74rem;">Administrador do clube</div>
+                    <div class="card-muted" style="font-size:0.74rem;">Administrador do painel</div>
                   </div>
                 </div>
               `
@@ -153,43 +136,11 @@ export async function renderLoginPage(container, { onLoggedIn }) {
       });
     });
 
-    const selectEl = container.querySelector("#login-player-select");
-    const newWrap = container.querySelector("#new-nick-wrap");
-    selectEl?.addEventListener("change", () => {
-      if (newWrap) newWrap.hidden = selectEl.value !== "__new__";
-    });
-
     container.querySelector("#player-login-form")?.addEventListener("submit", async (e) => {
       e.preventDefault();
-      const f = e.currentTarget;
-      const selected = f.player_id ? f.player_id.value : "__new__";
-
+      const targetId = e.currentTarget.player_id?.value;
+      if (!targetId) return;
       try {
-        let targetId = selected;
-        if (selected === "__new__") {
-          const nick = (f.new_nickname?.value || "").trim();
-          if (!nick) {
-            showToast("Digite seu apelido para entrar.", "error");
-            f.new_nickname?.focus();
-            return;
-          }
-          const existing = players.find(
-            (p) => p.nickname.toLowerCase() === nick.toLowerCase()
-          );
-          if (existing) {
-            targetId = existing.id;
-          } else {
-            const created = await repository.upsertPlayer({
-              nickname: nick,
-              role: "membro",
-              trophies: 550,
-              account_power_pct: 200,
-              active: true,
-            });
-            targetId = created.id;
-          }
-        }
-
         await repository.setCurrentSessionPlayerId(targetId);
         showToast("Bem-vindo ao painel do clube!", "success", 2200);
         await onLoggedIn("player");
@@ -203,7 +154,6 @@ export async function renderLoginPage(container, { onLoggedIn }) {
       const f = e.currentTarget;
       const adminId = f.admin_id?.value;
       const password = f.password?.value || "";
-
       if (!adminId) return;
 
       try {
