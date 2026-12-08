@@ -114,6 +114,21 @@ export function cardInitials(name) {
   return (parts[0][0] + parts[1][0]).toUpperCase();
 }
 
+export function isValidEmail(email) {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/i.test(String(email || "").trim());
+}
+
+/**
+ * Mascara um e-mail para exibição segura na tela de login (ex.: iu***@hotmail.com).
+ */
+export function maskEmail(email) {
+  const clean = String(email || "").trim().toLowerCase();
+  const [local, domain] = clean.split("@");
+  if (!local || !domain) return "";
+  const visible = local.slice(0, Math.min(2, local.length));
+  return `${visible}***@${domain}`;
+}
+
 export function formatNumber(value) {
   const num = Number(value) || 0;
   return new Intl.NumberFormat("pt-BR").format(Math.round(num));

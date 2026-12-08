@@ -30,11 +30,12 @@ create table if not exists public.club_settings (
 
 insert into public.club_settings (id) values (1) on conflict (id) do nothing;
 
--- 2. Jogadores (com Power % da conta e troféus)
+-- 2. Jogadores (com e-mail único para código OTP, Power % da conta e troféus)
 create table if not exists public.players (
   id uuid primary key default gen_random_uuid(),
   auth_user_id uuid unique references auth.users(id) on delete set null,
   nickname text not null unique,
+  email text unique,
   role text not null default 'membro' check (role in ('lider', 'co_lider', 'membro')),
   trophies integer not null default 550 check (trophies >= 0),
   account_power_pct integer not null default 200 check (account_power_pct >= 100),

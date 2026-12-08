@@ -294,7 +294,7 @@ begin
 end;
 $$;
 
--- 6. Jogadores (CRUD Admin)
+-- 6. Jogadores (CRUD Admin com e-mail opcional + reset de e-mail)
 create or replace function public.admin_upsert_player(
   p_token text,
   p_id uuid,
@@ -302,7 +302,58 @@ create or replace function public.admin_upsert_player(
   p_role text,
   p_trophies int,
   p_account_power_pct int,
-  p_active boolean
+  p_active boolean,
+  p_email text default null
+)
+returns public.players
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_row public.players;
+  v_clean_email text;
+  v_old_email text;
+begin
+  perform public.assert_admin_token(p_token);
+  if length(trim(coalesce(p_nickname, ''))) = 0 then
+    raise exception 'O apelido do jogador é obrigatório.';
+  end if;
+
+  v_clean_email := nullif(lower(trim(coalesce(p_email, ''))), '');
+
+  if p_id is not null then
+    select email into v_old_email from public.players where id = p_id;
+    update public.players
+    set nickname = trim(p_nickname),
+        role = case when p_role in ('lider', 'co_lider', 'membro') then p_role else role end,
+        trophies = greatest(0, coalesce(p_trophies, trophies)),
+        account_power_pct = greatest(100, coalesce(p_account_power_pct, account_power_pct)),
+        active = coalesce(p_active, active),
+        email = v_clean_email,
+        auth_user_id = case when coalesce(v_old_email, '') is distinct from coalesce(v_clean_email, '') then null else auth_user_id end
+    where id = p_id
+    returning * into v_row;
+  else
+    insert into public.players (nickname, email, role, trophies, account_power_pct, active)
+    values (
+      trim(p_nickname),
+      v_clean_email,
+      case when p_role in ('lider', 'co_lider', 'membro') then p_role else 'membro' end,
+      greatest(0, coalesce(p_trophies, 0)),
+      greatest(100, coalesce(p_account_power_pct, 200)),
+      coalesce(p_active, true)
+    )
+    returning * into v_row;
+  end if;
+
+  return v_row;
+end;
+$$;
+
+create or replace function public.admin_reset_player_email(
+  p_token text,
+  p_id uuid
 )
 returns public.players
 language plpgsql
@@ -313,32 +364,64 @@ declare
   v_row public.players;
 begin
   perform public.assert_admin_token(p_token);
-  if length(trim(coalesce(p_nickname, ''))) = 0 then
-    raise exception 'O apelido do jogador é obrigatório.';
-  end if;
-
-  if p_id is not null then
-    update public.players
-    set nickname = trim(p_nickname),
-        role = case when p_role in ('lider', 'co_lider', 'membro') then p_role else role end,
-        trophies = greatest(0, coalesce(p_trophies, trophies)),
-        account_power_pct = greatest(100, coalesce(p_account_power_pct, account_power_pct)),
-        active = coalesce(p_active, active)
-    where id = p_id
-    returning * into v_row;
-  else
-    insert into public.players (nickname, role, trophies, account_power_pct, active)
-    values (
-      trim(p_nickname),
-      case when p_role in ('lider', 'co_lider', 'membro') then p_role else 'membro' end,
-      greatest(0, coalesce(p_trophies, 0)),
-      greatest(100, coalesce(p_account_power_pct, 200)),
-      coalesce(p_active, true)
-    )
-    returning * into v_row;
-  end if;
-
+  update public.players
+  set email = null,
+      auth_user_id = null
+  where id = p_id
+  returning * into v_row;
   return v_row;
+end;
+$$;
+
+-- Vincula o e-mail verificado via OTP (Supabase Auth) ao perfil do jogador
+create or replace function public.claim_player_email(p_player_id uuid)
+returns public.players
+language plpgsql
+security definer
+set search_path = public, auth
+as $$
+declare
+  v_uid uuid;
+  v_auth_email text;
+  v_player public.players;
+begin
+  v_uid := auth.uid();
+  if v_uid is null then
+    raise exception 'Sessão de autenticação inválida. Valide o código enviado ao seu e-mail.';
+  end if;
+
+  select lower(trim(email)) into v_auth_email from auth.users where id = v_uid;
+  if v_auth_email is null then
+    raise exception 'E-mail não encontrado na sessão autenticada.';
+  end if;
+
+  select * into v_player
+  from public.players
+  where id = p_player_id and active = true and role = 'membro';
+
+  if v_player.id is null then
+    raise exception 'Perfil de jogador não encontrado ou inativo.';
+  end if;
+
+  if v_player.email is not null and lower(trim(v_player.email)) <> v_auth_email then
+    raise exception 'Este perfil já está vinculado a outro e-mail. Peça ao Admin para resetar o e-mail se necessário.';
+  end if;
+
+  if exists (
+    select 1 from public.players
+    where id <> p_player_id
+      and (lower(trim(coalesce(email, ''))) = v_auth_email or auth_user_id = v_uid)
+  ) then
+    raise exception 'Este e-mail já está vinculado a outro jogador do clube.';
+  end if;
+
+  update public.players
+  set email = v_auth_email,
+      auth_user_id = v_uid
+  where id = p_player_id
+  returning * into v_player;
+
+  return v_player;
 end;
 $$;
 
@@ -611,12 +694,17 @@ set search_path = public
 as $$
 declare
   v_row public.score_entries;
+  v_player_auth_id uuid;
 begin
-  if not exists (
-    select 1 from public.players
-    where id = p_player_id and active = true and role = 'membro'
-  ) then
+  select auth_user_id into v_player_auth_id
+  from public.players
+  where id = p_player_id and active = true and role = 'membro';
+
+  if not found then
     raise exception 'Perfil de jogador inválido ou inativo.';
+  end if;
+  if v_player_auth_id is not null and auth.uid() is distinct from v_player_auth_id then
+    raise exception 'Sessão expirada ou sem permissão para alterar este jogador. Faça login novamente.';
   end if;
   if p_points_k is null or p_points_k < 0 then
     raise exception 'Pontuação inválida.';
@@ -675,12 +763,17 @@ set search_path = public
 as $$
 declare
   v_row public.deck_votes;
+  v_player_auth_id uuid;
 begin
-  if not exists (
-    select 1 from public.players
-    where id = p_player_id and active = true and role = 'membro'
-  ) then
+  select auth_user_id into v_player_auth_id
+  from public.players
+  where id = p_player_id and active = true and role = 'membro';
+
+  if not found then
     raise exception 'Perfil de jogador inválido ou inativo.';
+  end if;
+  if v_player_auth_id is not null and auth.uid() is distinct from v_player_auth_id then
+    raise exception 'Sessão expirada ou sem permissão para votar por este jogador. Faça login novamente.';
   end if;
 
   if not exists (
@@ -713,7 +806,9 @@ grant execute on function public.admin_upsert_card(text, text, text, text, int, 
 grant execute on function public.admin_delete_card(text, text) to anon, authenticated;
 grant execute on function public.admin_upsert_captain(text, text, text, text, text, text, text) to anon, authenticated;
 grant execute on function public.admin_delete_captain(text, text) to anon, authenticated;
-grant execute on function public.admin_upsert_player(text, uuid, text, text, int, int, boolean) to anon, authenticated;
+grant execute on function public.admin_upsert_player(text, uuid, text, text, int, int, boolean, text) to anon, authenticated;
+grant execute on function public.admin_reset_player_email(text, uuid) to anon, authenticated;
+grant execute on function public.claim_player_email(uuid) to authenticated;
 grant execute on function public.admin_toggle_player_active(text, uuid, boolean) to anon, authenticated;
 grant execute on function public.admin_upsert_week(text, uuid, text, timestamptz, timestamptz, text, numeric) to anon, authenticated;
 grant execute on function public.admin_delete_week(text, uuid) to anon, authenticated;

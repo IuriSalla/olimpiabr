@@ -17,9 +17,63 @@ const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_iOGJDZ5aW3MmHOxYqLlktA_mNbQuZga
 
 const SESSION_PLAYER_KEY = "olimpiabr_sb_session_player_id";
 const ADMIN_TOKEN_KEY = "olimpiabr_sb_admin_token";
+const USER_AUTH_KEY = "olimpiabr_sb_user_auth";
 
 // Evita chamar RPC admin_check_session em toda troca de página (valida 1x por carregamento)
 let adminSessionVerifiedInMemory = false;
+
+function getUserAuthSession() {
+  try {
+    const raw = getStorage()?.getItem(USER_AUTH_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+function setUserAuthSession(session) {
+  try {
+    if (session && session.access_token) {
+      getStorage()?.setItem(
+        USER_AUTH_KEY,
+        JSON.stringify({
+          access_token: session.access_token,
+          refresh_token: session.refresh_token || null,
+          expires_at: session.expires_at || Math.floor(Date.now() / 1000) + 3500,
+        })
+      );
+    } else {
+      getStorage()?.removeItem(USER_AUTH_KEY);
+    }
+  } catch (_) {}
+}
+
+async function getValidUserAccessToken() {
+  const sess = getUserAuthSession();
+  if (!sess?.access_token) return null;
+  const nowSec = Math.floor(Date.now() / 1000);
+  if (sess.expires_at && sess.expires_at - nowSec > 60) {
+    return sess.access_token;
+  }
+  if (!sess.refresh_token) return sess.access_token;
+
+  try {
+    const res = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=refresh_token`, {
+      method: "POST",
+      headers: headers(),
+      body: JSON.stringify({ refresh_token: sess.refresh_token }),
+    });
+    if (!res.ok) {
+      setUserAuthSession(null);
+      return null;
+    }
+    const refreshed = await res.json();
+    setUserAuthSession(refreshed);
+    return refreshed.access_token || null;
+  } catch {
+    return sess.access_token;
+  }
+}
 
 function getStorage() {
   return typeof localStorage !== "undefined" ? localStorage : null;
@@ -74,11 +128,14 @@ async function sbGet(table, query = "") {
   return text ? JSON.parse(text) : [];
 }
 
-async function sbRpc(fnName, params = {}) {
+async function sbRpc(fnName, params = {}, bearerToken = null) {
   const url = `${SUPABASE_URL}/rest/v1/rpc/${fnName}`;
+  const reqHeaders = bearerToken
+    ? headers({ Authorization: `Bearer ${bearerToken}` })
+    : headers();
   const res = await fetch(url, {
     method: "POST",
-    headers: headers(),
+    headers: reqHeaders,
     body: JSON.stringify(params),
   });
   const text = await res.text();
@@ -173,9 +230,99 @@ export const supabaseAdapter = {
     if (token) {
       await sbRpc("admin_logout", { p_token: token }).catch(() => {});
     }
+    const userSess = getUserAuthSession();
+    if (userSess?.access_token) {
+      await fetch(`${SUPABASE_URL}/auth/v1/logout`, {
+        method: "POST",
+        headers: headers({ Authorization: `Bearer ${userSess.access_token}` }),
+      }).catch(() => {});
+    }
     setAdminToken(null);
+    setUserAuthSession(null);
     getStorage()?.removeItem(SESSION_PLAYER_KEY);
     return true;
+  },
+
+  /**
+   * Envia o código OTP de verificação para o e-mail informado via Supabase Auth.
+   */
+  async requestPlayerEmailOtp(email) {
+    const cleanEmail = String(email || "").trim().toLowerCase();
+    const res = await fetch(`${SUPABASE_URL}/auth/v1/otp`, {
+      method: "POST",
+      headers: headers(),
+      body: JSON.stringify({ email: cleanEmail, create_user: true }),
+    });
+    const text = await res.text();
+    if (!res.ok) {
+      let msg = "Não foi possível enviar o código para este e-mail.";
+      try {
+        const parsed = JSON.parse(text);
+        if (parsed?.msg || parsed?.error_description || parsed?.message) {
+          const raw = parsed.msg || parsed.error_description || parsed.message;
+          if (/rate limit|security purposes|only request/i.test(raw)) {
+            msg = "Aguarde alguns segundos antes de solicitar outro código.";
+          } else {
+            msg = raw;
+          }
+        }
+      } catch (_) {}
+      throw new Error(msg);
+    }
+    return true;
+  },
+
+  /**
+   * Valida o código OTP recebido por e-mail no Supabase Auth e vincula o e-mail
+   * ao perfil do jogador via RPC `claim_player_email`.
+   */
+  async verifyPlayerEmailOtp({ playerId, email, code }) {
+    const cleanEmail = String(email || "").trim().toLowerCase();
+    const cleanCode = String(code || "").trim().replace(/\s+/g, "");
+    if (!cleanCode || cleanCode.length < 6) {
+      throw new Error("Digite o código completo enviado ao seu e-mail.");
+    }
+
+    const res = await fetch(`${SUPABASE_URL}/auth/v1/verify`, {
+      method: "POST",
+      headers: headers(),
+      body: JSON.stringify({
+        email: cleanEmail,
+        token: cleanCode,
+        type: "email",
+      }),
+    });
+    const text = await res.text();
+    if (!res.ok) {
+      let msg = "Código inválido ou expirado. Verifique e tente novamente.";
+      try {
+        const parsed = JSON.parse(text);
+        if (parsed?.msg && !/expired|invalid/i.test(parsed.msg)) {
+          msg = parsed.msg;
+        }
+      } catch (_) {}
+      throw new Error(msg);
+    }
+
+    const authData = JSON.parse(text);
+    const accessToken = authData?.access_token;
+    if (!accessToken) {
+      throw new Error("Não foi possível validar a sessão de e-mail.");
+    }
+
+    try {
+      const claimedPlayer = await sbRpc(
+        "claim_player_email",
+        { p_player_id: playerId },
+        accessToken
+      );
+      setUserAuthSession(authData);
+      getStorage()?.setItem(SESSION_PLAYER_KEY, playerId);
+      return claimedPlayer;
+    } catch (err) {
+      setUserAuthSession(null);
+      throw err;
+    }
   },
 
   async verifyAdminPassword(password) {
@@ -296,6 +443,15 @@ export const supabaseAdapter = {
       p_trophies: normalizeNumber(playerData.trophies, 0),
       p_account_power_pct: normalizeNumber(playerData.account_power_pct, 200),
       p_active: playerData.active !== false,
+      p_email: playerData.email ? String(playerData.email).trim().toLowerCase() : null,
+    });
+  },
+
+  async resetPlayerEmail(playerId) {
+    const token = requireAdminToken();
+    return sbRpc("admin_reset_player_email", {
+      p_token: token,
+      p_id: playerId,
     });
   },
 
@@ -432,16 +588,21 @@ export const supabaseAdapter = {
       throw new Error('Pontuação inválida. Digite em K (ex.: "62" ou "62000").');
     }
 
-    const row = await sbRpc("player_upsert_score", {
-      p_entry_id: id || null,
-      p_player_id: player_id,
-      p_boss_id: boss_id,
-      p_points_k: parsedK,
-      p_deck_id: deck_id || null,
-      p_hp_lost_note: hp_lost_note || "",
-      p_note: note || "",
-      p_screenshot_url: screenshot_url || null,
-    });
+    const userToken = await getValidUserAccessToken();
+    const row = await sbRpc(
+      "player_upsert_score",
+      {
+        p_entry_id: id || null,
+        p_player_id: player_id,
+        p_boss_id: boss_id,
+        p_points_k: parsedK,
+        p_deck_id: deck_id || null,
+        p_hp_lost_note: hp_lost_note || "",
+        p_note: note || "",
+        p_screenshot_url: screenshot_url || null,
+      },
+      userToken
+    );
     return normalizeScore(row);
   },
 
@@ -474,11 +635,16 @@ export const supabaseAdapter = {
   },
 
   async castVote({ player_id, boss_id, deck_id }) {
-    return sbRpc("player_cast_vote", {
-      p_player_id: player_id,
-      p_boss_id: boss_id,
-      p_deck_id: deck_id,
-    });
+    const userToken = await getValidUserAccessToken();
+    return sbRpc(
+      "player_cast_vote",
+      {
+        p_player_id: player_id,
+        p_boss_id: boss_id,
+        p_deck_id: deck_id,
+      },
+      userToken
+    );
   },
 
   // ---------------- BACKUP JSON ----------------

@@ -19,6 +19,7 @@ import {
   formatPointsK,
   fromDatetimeLocalValue,
   getWeekStatus,
+  isValidEmail,
   parsePointsK,
   roleBadgeClass,
   roleLabel,
@@ -1188,10 +1189,11 @@ export async function renderAdminPage(container, { currentUser, refreshApp }) {
             ? `<div class="empty-state">Nenhum perfil de jogador cadastrado.</div>`
             : `
           <div class="table-wrap">
-            <table class="data-table" style="min-width:480px;">
+            <table class="data-table" style="min-width:600px;">
               <thead>
                 <tr>
                   <th>Apelido</th>
+                  <th>E-mail de acesso</th>
                   <th>Poder</th>
                   <th>Situação</th>
                   <th>Ações</th>
@@ -1203,6 +1205,13 @@ export async function renderAdminPage(container, { currentUser, refreshApp }) {
                     (p) => `
                   <tr class="${p.active ? "" : "row-inactive"}">
                     <td><strong>${escapeHtml(p.nickname)}</strong></td>
+                    <td class="card-muted" style="font-size:0.8rem;">
+                      ${
+                        p.email
+                          ? escapeHtml(p.email)
+                          : `<span class="badge badge-neutral">1º acesso pendente</span>`
+                      }
+                    </td>
                     <td class="mono">${p.account_power_pct}%</td>
                     <td>
                       <span class="badge ${p.active ? "badge-green" : "badge-neutral"}">
@@ -1214,6 +1223,13 @@ export async function renderAdminPage(container, { currentUser, refreshApp }) {
                         <button type="button" class="btn btn-secondary btn-sm" data-edit-player="${escapeHtml(
                           p.id
                         )}">Editar</button>
+                        ${
+                          p.email
+                            ? `<button type="button" class="btn btn-ghost btn-sm" data-reset-email="${escapeHtml(
+                                p.id
+                              )}">Resetar e-mail</button>`
+                            : ""
+                        }
                         <button type="button" class="btn ${
                           p.active ? "btn-danger" : "btn-green"
                         } btn-sm" data-toggle-player="${escapeHtml(p.id)}" data-next-active="${
@@ -1245,6 +1261,13 @@ export async function renderAdminPage(container, { currentUser, refreshApp }) {
               )}" />
             </div>
             <div class="field">
+              <label for="pl-email">E-mail de acesso (opcional)</label>
+              <input id="pl-email" name="email" type="email" class="input" value="${escapeHtml(
+                player?.email || ""
+              )}" placeholder="Deixe vazio para o jogador definir no 1º acesso" />
+              <span class="field-hint">Usado para receber o código OTP de login. Se alterado, o jogador precisará confirmar o novo e-mail.</span>
+            </div>
+            <div class="field">
               <label for="pl-power">Poder da Conta (%)</label>
               <input id="pl-power" name="account_power_pct" type="number" min="100" max="5000" class="input mono" required value="${escapeHtml(
                 player?.account_power_pct ?? 250
@@ -1260,10 +1283,17 @@ export async function renderAdminPage(container, { currentUser, refreshApp }) {
           dialog.querySelector("#player-modal-form").addEventListener("submit", async (e) => {
             e.preventDefault();
             const f = e.currentTarget;
+            const rawEmail = (f.email?.value || "").trim().toLowerCase();
+            if (rawEmail && !isValidEmail(rawEmail)) {
+              showToast("Digite um e-mail válido ou deixe em branco.", "error");
+              f.email.focus();
+              return;
+            }
             try {
               await repository.upsertPlayer({
                 id: player?.id,
                 nickname: f.nickname.value,
+                email: rawEmail || null,
                 role: "membro",
                 trophies: player?.trophies ?? 0,
                 account_power_pct: Number(f.account_power_pct.value),
@@ -1283,6 +1313,26 @@ export async function renderAdminPage(container, { currentUser, refreshApp }) {
     mount.querySelector("#btn-new-player")?.addEventListener("click", () => openPlayerModal());
     mount.querySelectorAll("[data-edit-player]").forEach((btn) => {
       btn.addEventListener("click", () => openPlayerModal(playerMap.get(btn.dataset.editPlayer)));
+    });
+    mount.querySelectorAll("[data-reset-email]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const pl = playerMap.get(btn.dataset.resetEmail);
+        if (
+          !pl ||
+          !window.confirm(
+            `Resetar o e-mail de "${pl.nickname}"? No próximo acesso o jogador deverá cadastrar e confirmar um novo e-mail.`
+          )
+        ) {
+          return;
+        }
+        try {
+          await repository.resetPlayerEmail(pl.id);
+          showToast(`E-mail de ${pl.nickname} resetado.`, "info");
+          await refreshApp();
+        } catch (err) {
+          showToast(err.message || "Erro ao resetar e-mail.", "error");
+        }
+      });
     });
     mount.querySelectorAll("[data-toggle-player]").forEach((btn) => {
       btn.addEventListener("click", async () => {

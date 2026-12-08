@@ -74,6 +74,12 @@ export const repository = {
   },
   verifyAdminPassword: (password) => activeAdapter.verifyAdminPassword(password),
   updateAdminPassword: (newPassword) => activeAdapter.updateAdminPassword(newPassword),
+  requestPlayerEmailOtp: (email) => activeAdapter.requestPlayerEmailOtp(email),
+  verifyPlayerEmailOtp: async (payload) => {
+    const player = await activeAdapter.verifyPlayerEmailOtp(payload);
+    invalidate("players");
+    return player;
+  },
 
   // ---------------- CONFIGURAÇÕES DO CLUBE ----------------
   getClubSettings: () => getCached("club_settings", () => activeAdapter.getClubSettings()),
@@ -128,6 +134,11 @@ export const repository = {
   },
   togglePlayerActive: async (playerId, active) => {
     const saved = await activeAdapter.togglePlayerActive(playerId, active);
+    invalidate("players");
+    return saved;
+  },
+  resetPlayerEmail: async (playerId) => {
+    const saved = await activeAdapter.resetPlayerEmail(playerId);
     invalidate("players");
     return saved;
   },
