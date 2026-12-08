@@ -19,7 +19,7 @@ import {
   scoreStatusBadgeClass,
   scoreStatusLabel,
 } from "../utils/sanitize.js";
-import { canSubmitOwnScore, canVoteInWeek } from "../utils/permissions.js";
+import { canSubmitOwnScore, canVoteInWeek, isAdmin } from "../utils/permissions.js";
 import { showToast } from "../components/toast.js";
 import { icon } from "../components/icons.js";
 
@@ -27,6 +27,23 @@ let selectedVoteBossKey = "capn_beetlejuice";
 
 export async function renderPlayerPanelPage(container, { currentUser, refreshApp }) {
   if (!currentUser) return;
+
+  if (isAdmin(currentUser)) {
+    container.innerHTML = `
+      <section class="page-section">
+        <div class="card empty-state" style="padding:2.5rem 1.25rem;">
+          <div style="color:var(--brand-fire-bright);">${icon("shield", 32)}</div>
+          <h2>Conta exclusiva de Administração</h2>
+          <p class="card-muted" style="max-width:440px;">
+            O perfil de Administrador serve apenas para gerenciar o painel (decks, aprovações, catálogo e metas).
+            Para registrar e consultar suas próprias pontuações, saia e entre usando seu perfil de <strong>Jogador</strong>.
+          </p>
+          <a href="#/admin" class="btn btn-primary btn-sm">Ir para Administração</a>
+        </div>
+      </section>
+    `;
+    return;
+  }
 
   const ctx = await repository.getDashboardContext();
   const {

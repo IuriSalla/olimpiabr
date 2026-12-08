@@ -1,22 +1,16 @@
 /**
- * Ranking / Lista de Jogadores — com as 3 Metas Gerais (Meta 1, Meta 2, Meta 3):
- * - Exibe os selos de cada meta batida ao lado do nome do jogador
- * - Mostra o percentual + barra de progresso rumo à próxima meta
+ * Ranking do Clube — focado exclusivamente nas 3 Metas Gerais do clube
+ * (sem métricas de PvP / troféus e sem misturar conta de Administrador).
  */
 
 import { repository } from "../data/repository.js";
 import {
   escapeHtml,
   formatDateTime,
-  formatNumber,
   formatPointsK,
   renderGoalBadgesHtml,
   renderThreeGoalBarsHtml,
-  roleBadgeClass,
-  roleLabel,
 } from "../utils/sanitize.js";
-
-const ROLE_ORDER = { lider: 3, co_lider: 2, membro: 1 };
 
 export async function renderPlayersPage(container) {
   const ctx = await repository.getDashboardContext();
@@ -24,14 +18,12 @@ export async function renderPlayersPage(container) {
 
   const state = {
     search: "",
-    role: "all",
     goalFilter: "all",
     sortKey: "currentWeekTotalK",
     sortDir: "desc",
   };
 
   function getValue(p, key) {
-    if (key === "role") return ROLE_ORDER[p.role] || 0;
     if (key === "lastUpdate") return new Date(p.lastUpdate || 0).getTime();
     if (key === "goalProgress") return p.goalInfo.achievedCount * 100 + p.goalInfo.progressPct;
     return Number(p[key]) || 0;
@@ -41,7 +33,6 @@ export async function renderPlayersPage(container) {
     const query = state.search.trim().toLowerCase();
     const filtered = playerStats.filter((p) => {
       if (!p.active) return false;
-      if (state.role !== "all" && p.role !== state.role) return false;
       if (state.goalFilter === "below1" && p.goalInfo.hit1) return false;
       if (state.goalFilter === "m1" && !p.goalInfo.hit1) return false;
       if (state.goalFilter === "m2" && !p.goalInfo.hit2) return false;
@@ -76,11 +67,10 @@ export async function renderPlayersPage(container) {
 
     const columns = [
       { key: "nickname", label: "Jogador & Metas" },
-      { key: "goalProgress", label: "Progresso da Meta" },
-      { key: "currentWeekTotalK", label: "Total Geral" },
+      { key: "goalProgress", label: "Progresso das Metas" },
+      { key: "currentWeekTotalK", label: "Total da Corrida" },
+      { key: "totalAccumulatedK", label: "Acumulado" },
       { key: "account_power_pct", label: "Poder" },
-      { key: "trophies", label: "Troféus" },
-      { key: "role", label: "Cargo" },
       { key: "lastUpdate", label: "Atualização" },
     ];
 
@@ -94,7 +84,7 @@ export async function renderPlayersPage(container) {
 
     mount.innerHTML = `
       <div class="table-wrap">
-        <table class="data-table" style="min-width:680px;">
+        <table class="data-table" style="min-width:640px;">
           <thead>
             <tr>
               ${columns
@@ -141,9 +131,8 @@ export async function renderPlayersPage(container) {
                   };">
                     ${formatPointsK(p.currentWeekTotalK)}
                   </td>
+                  <td class="mono">${formatPointsK(p.totalAccumulatedK)}</td>
                   <td class="mono">${p.account_power_pct}%</td>
-                  <td class="mono">${formatNumber(p.trophies)}</td>
-                  <td><span class="badge ${roleBadgeClass(p.role)}">${roleLabel(p.role)}</span></td>
                   <td class="card-muted mono" style="font-size:0.76rem;">
                     ${formatDateTime(p.lastUpdate)}
                   </td>
@@ -206,14 +195,6 @@ export async function renderPlayersPage(container) {
             <option value="m2">Bateu Meta 2+</option>
             <option value="m3">Bateu Meta 3</option>
           </select>
-
-          <label for="players-role-filter" class="sr-only">Cargo</label>
-          <select id="players-role-filter" class="select">
-            <option value="all">Todos os cargos</option>
-            <option value="lider">Admin</option>
-            <option value="co_lider">Co-líder</option>
-            <option value="membro">Membro</option>
-          </select>
         </div>
 
         <div id="players-table-mount"></div>
@@ -227,10 +208,6 @@ export async function renderPlayersPage(container) {
   });
   container.querySelector("#players-goal-filter")?.addEventListener("change", (e) => {
     state.goalFilter = e.target.value;
-    renderTable();
-  });
-  container.querySelector("#players-role-filter")?.addEventListener("change", (e) => {
-    state.role = e.target.value;
     renderTable();
   });
 

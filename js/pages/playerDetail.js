@@ -1,5 +1,5 @@
 /**
- * Detalhe do Jogador — 100% Português (BR).
+ * Detalhe do Jogador — focado exclusivamente nas metas do clube (sem métricas de PvP).
  */
 
 import { repository } from "../data/repository.js";
@@ -7,12 +7,9 @@ import {
   bossMeta,
   escapeHtml,
   formatDateTime,
-  formatNumber,
   formatPointsK,
   renderGoalBadgesHtml,
   renderThreeGoalBarsHtml,
-  roleBadgeClass,
-  roleLabel,
   sanitizeUrl,
   scoreStatusBadgeClass,
   scoreStatusLabel,
@@ -57,12 +54,6 @@ export async function renderPlayerDetailPage(container, { params }) {
     return { week: wk, byKey, totalK };
   });
 
-  const milestones = [
-    { label: "Cooperativo (300+)", unlocked: player.trophies >= 300 },
-    { label: "Clube (550+)", unlocked: player.trophies >= 550 },
-    { label: "Variantes e Xadrez (700+)", unlocked: player.trophies >= 700 },
-  ];
-
   container.innerHTML = `
     <section class="page-section">
       <div>
@@ -71,40 +62,25 @@ export async function renderPlayerDetailPage(container, { params }) {
         </a>
         <div style="display:flex; flex-wrap:wrap; align-items:center; gap:0.5rem;">
           <h1 class="page-title">${escapeHtml(player.nickname)}</h1>
-          <span class="badge ${roleBadgeClass(player.role)}">${roleLabel(player.role)}</span>
           ${renderGoalBadgesHtml(player.goalInfo)}
         </div>
-        <div style="max-width:360px; margin-top:0.6rem;">
+        <div style="max-width:380px; margin-top:0.65rem;">
           ${renderThreeGoalBarsHtml(player.goalInfo, { showTargets: true })}
-        </div>
-        <div style="display:flex; flex-wrap:wrap; gap:0.35rem; margin-top:0.5rem;">
-          ${milestones
-            .map(
-              (m) =>
-                `<span class="badge ${m.unlocked ? "badge-green" : "badge-neutral"}">${
-                  m.unlocked ? "✓ " : ""
-                }${m.label}</span>`
-            )
-            .join("")}
         </div>
       </div>
 
-      <div class="grid-kpi">
+      <div class="grid-3">
         <div class="kpi-card">
-          <span class="kpi-label">Poder da Conta</span>
-          <span class="kpi-value accent-fire mono">${player.account_power_pct}%</span>
-        </div>
-        <div class="kpi-card">
-          <span class="kpi-label">Troféus</span>
-          <span class="kpi-value mono">${formatNumber(player.trophies)}</span>
-        </div>
-        <div class="kpi-card">
-          <span class="kpi-label">Semana Atual</span>
+          <span class="kpi-label">Total da Corrida</span>
           <span class="kpi-value accent-green mono">${formatPointsK(player.currentWeekTotalK)}</span>
         </div>
         <div class="kpi-card">
           <span class="kpi-label">Acumulado</span>
           <span class="kpi-value mono">${formatPointsK(player.totalAccumulatedK)}</span>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">Poder da Conta</span>
+          <span class="kpi-value accent-fire mono">${player.account_power_pct}%</span>
         </div>
       </div>
 
@@ -155,7 +131,7 @@ export async function renderPlayerDetailPage(container, { params }) {
             ? `<div class="empty-state">Nenhuma pontuação registrada ainda.</div>`
             : `
           <div class="table-wrap">
-            <table class="data-table" style="min-width:560px;">
+            <table class="data-table" style="min-width:540px;">
               <thead>
                 <tr>
                   <th>Chefe</th>

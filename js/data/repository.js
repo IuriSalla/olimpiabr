@@ -9,6 +9,7 @@
 import { mockAdapter } from "./mockAdapter.js";
 // import { supabaseAdapter } from "./supabaseAdapter.js";
 import { evaluatePlayerGoals, getWeekStatus } from "../utils/sanitize.js";
+import { isAdmin } from "../utils/permissions.js";
 
 const activeAdapter = mockAdapter;
 // const activeAdapter = supabaseAdapter;
@@ -25,8 +26,13 @@ export const repository = {
   getClubSettings: () => activeAdapter.getClubSettings(),
   updateClubSettings: (patch) => activeAdapter.updateClubSettings(patch),
 
-  // Catálogo de Cartas (79)
+  // Catálogo de Cartas & Capitães
   getCardCatalog: () => activeAdapter.getCardCatalog(),
+  upsertCard: (card) => activeAdapter.upsertCard(card),
+  deleteCard: (cardId) => activeAdapter.deleteCard(cardId),
+  getCaptains: () => activeAdapter.getCaptains(),
+  upsertCaptain: (captain) => activeAdapter.upsertCaptain(captain),
+  deleteCaptain: (captainId) => activeAdapter.deleteCaptain(captainId),
 
   // Jogadores & Níveis de Cartas
   getPlayers: () => activeAdapter.getPlayers(),
@@ -72,6 +78,7 @@ export const repository = {
     const [
       clubSettings,
       cardCatalog,
+      captains,
       players,
       playerCards,
       weeks,
@@ -83,6 +90,7 @@ export const repository = {
     ] = await Promise.all([
       this.getClubSettings(),
       this.getCardCatalog(),
+      this.getCaptains(),
       this.getPlayers(),
       this.getPlayerCards(),
       this.getWeeks(),
@@ -124,7 +132,10 @@ export const repository = {
 
     const bossByKeyCurrent = new Map(currentWeekBosses.map((b) => [b.boss_key, b]));
 
-    const playerStats = players.map((player) => {
+    // Estatísticas apenas de perfis de JOGADORES (conta Admin não entra no ranking nem métricas do clube)
+    const memberPlayers = players.filter((p) => !isAdmin(p));
+
+    const playerStats = memberPlayers.map((player) => {
       const bossScores = {
         capn_beetlejuice: 0,
         queen_wasp: 0,
@@ -171,7 +182,9 @@ export const repository = {
       clubSettings,
       generalGoals,
       cardCatalog,
+      captains,
       players,
+      memberPlayers,
       playerCards,
       playerStats,
       weeks,

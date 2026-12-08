@@ -56,6 +56,17 @@ create table if not exists public.card_catalog (
   image_url text
 );
 
+-- 3b. Catálogo de Capitães (mantido pelo Admin)
+create table if not exists public.captains (
+  id text primary key,
+  name text not null,
+  name_pt text not null,
+  rarity text not null default 'L' check (rarity in ('R', 'E', 'L')),
+  ability_text text not null default '',
+  image_url text,
+  created_at timestamptz not null default now()
+);
+
 -- 4. Níveis das cartas-chave por jogador (opcional, níveis 7–12+)
 create table if not exists public.player_cards (
   player_id uuid not null references public.players(id) on delete cascade,
@@ -223,6 +234,7 @@ grant execute on function public.set_admin_password(text) to authenticated;
 alter table public.club_settings enable row level security;
 alter table public.players enable row level security;
 alter table public.card_catalog enable row level security;
+alter table public.captains enable row level security;
 alter table public.player_cards enable row level security;
 alter table public.weeks enable row level security;
 alter table public.bosses enable row level security;
@@ -235,6 +247,7 @@ alter table public.deck_votes enable row level security;
 create policy "Leitura club_settings" on public.club_settings for select using (true);
 create policy "Leitura players" on public.players for select using (true);
 create policy "Leitura card_catalog" on public.card_catalog for select using (true);
+create policy "Leitura captains" on public.captains for select using (true);
 create policy "Leitura player_cards" on public.player_cards for select using (true);
 create policy "Leitura weeks" on public.weeks for select using (true);
 create policy "Leitura bosses" on public.bosses for select using (true);
@@ -249,6 +262,8 @@ create policy "Admins gerenciam club_settings" on public.club_settings for all t
 create policy "Admins gerenciam players" on public.players for all to authenticated
   using (public.is_club_admin()) with check (public.is_club_admin());
 create policy "Admins gerenciam card_catalog" on public.card_catalog for all to authenticated
+  using (public.is_club_admin()) with check (public.is_club_admin());
+create policy "Admins gerenciam captains" on public.captains for all to authenticated
   using (public.is_club_admin()) with check (public.is_club_admin());
 create policy "Admins gerenciam weeks" on public.weeks for all to authenticated
   using (public.is_club_admin()) with check (public.is_club_admin());

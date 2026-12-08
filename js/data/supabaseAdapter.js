@@ -93,15 +93,60 @@ export const supabaseAdapter = {
     return notConfigured("updateClubSettings");
   },
 
-  // ---------------- CARD CATALOG ----------------
+  // ---------------- CARD CATALOG & CAPTAINS ----------------
   async getCardCatalog() {
     /*
     const { data, error } = await supabase
-      .from("card_catalog").select("*").order("cost").order("name");
+      .from("card_catalog").select("*").order("cost").order("name_pt");
     if (error) throw error;
     return data;
     */
     return notConfigured("getCardCatalog");
+  },
+
+  async upsertCard(_cardData) {
+    /*
+    const { data, error } = await supabase.from("card_catalog").upsert(cardData).select().single();
+    if (error) throw error;
+    return data;
+    */
+    return notConfigured("upsertCard");
+  },
+
+  async deleteCard(_cardId) {
+    /*
+    const { error } = await supabase.from("card_catalog").delete().eq("id", cardId);
+    if (error) throw error;
+    return true;
+    */
+    return notConfigured("deleteCard");
+  },
+
+  async getCaptains() {
+    /*
+    const { data, error } = await supabase.from("captains").select("*").order("name_pt");
+    if (error) throw error;
+    return data;
+    */
+    return notConfigured("getCaptains");
+  },
+
+  async upsertCaptain(_captainData) {
+    /*
+    const { data, error } = await supabase.from("captains").upsert(captainData).select().single();
+    if (error) throw error;
+    return data;
+    */
+    return notConfigured("upsertCaptain");
+  },
+
+  async deleteCaptain(_captainId) {
+    /*
+    const { error } = await supabase.from("captains").delete().eq("id", captainId);
+    if (error) throw error;
+    return true;
+    */
+    return notConfigured("deleteCaptain");
   },
 
   // ---------------- PLAYERS & PLAYER_CARDS ----------------

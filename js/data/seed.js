@@ -90,7 +90,7 @@ export function createSeedData() {
   ];
 
   return {
-    version: 6,
+    version: 7,
     club_settings: {
       club_name: "Olímpia BR",
       game: "Plants on Fire",
@@ -105,6 +105,7 @@ export function createSeedData() {
       admin_password_mock: "olimpiabr-admin",
     },
     card_catalog: INITIAL_CARD_CATALOG,
+    captains: [],
     players,
     player_cards: [],
     weeks,

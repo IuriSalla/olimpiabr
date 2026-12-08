@@ -14,13 +14,13 @@ const PLAYER_NAV_ITEMS = [
   { route: "players", label: "Ranking", iconName: "users" },
 ];
 
+// Administrador acessa exclusivamente ferramentas de gestão do painel (sem misturar métricas pessoais)
 const ADMIN_NAV_ITEMS = [
-  { route: "home", label: "Início", iconName: "home" },
-  { route: "race", label: "Corrida", iconName: "layers" },
-  { route: "cards", label: "Cartas", iconName: "grid" },
-  { route: "players", label: "Jogadores", iconName: "users" },
-  { route: "player", label: "Painel", iconName: "user" },
   { route: "admin", label: "Admin", iconName: "shield", isAdminTab: true },
+  { route: "cards", label: "Catálogo", iconName: "grid" },
+  { route: "race", label: "Corrida", iconName: "layers" },
+  { route: "players", label: "Ranking", iconName: "users" },
+  { route: "home", label: "Início", iconName: "home" },
 ];
 
 export function getCurrentTheme() {

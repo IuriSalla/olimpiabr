@@ -122,11 +122,12 @@ export async function renderHomePage(container, { currentUser }) {
                 : ""
             }
             <div class="btn-group">
-              <a href="#/player" class="btn btn-primary btn-sm">${icon("plus", 14)} Enviar pontuação</a>
               ${
                 userIsAdmin
-                  ? `<a href="#/admin" class="btn btn-secondary btn-sm">Montar decks</a>`
-                  : `<a href="#/race" class="btn btn-secondary btn-sm">Ver chefes</a>`
+                  ? `<a href="#/admin" class="btn btn-primary btn-sm">Painel Admin</a>
+                     <a href="#/cards" class="btn btn-secondary btn-sm">Catálogo</a>`
+                  : `<a href="#/player" class="btn btn-primary btn-sm">${icon("plus", 14)} Enviar pontuação</a>
+                     <a href="#/race" class="btn btn-secondary btn-sm">Ver chefes</a>`
               }
             </div>
           </div>

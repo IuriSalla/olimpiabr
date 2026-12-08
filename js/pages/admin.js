@@ -63,6 +63,7 @@ export async function renderAdminPage(container, { currentUser, refreshApp }) {
     clubSettings,
     cardCatalog,
     players,
+    memberPlayers,
     playerStats,
     weeks,
     bosses,
@@ -91,7 +92,7 @@ export async function renderAdminPage(container, { currentUser, refreshApp }) {
     { id: "decks", label: "Montar Decks", count: decks.length },
     { id: "approvals", label: "Aprovações", count: pendingEntries.length },
     { id: "weeks", label: "Semanas & Chefes", count: weeks.length },
-    { id: "players", label: "Jogadores", count: players.length },
+    { id: "players", label: "Jogadores", count: memberPlayers.length },
     { id: "backup", label: "Configurações", count: null },
   ];
 
@@ -1154,15 +1155,15 @@ export async function renderAdminPage(container, { currentUser, refreshApp }) {
   }
 
   // =========================================================================
-  // ABA 4: JOGADORES
+  // ABA 4: JOGADORES (APENAS PERFIS DE JOGADOR — ADMIN NÃO SE MISTURA)
   // =========================================================================
   if (rememberedAdminTab === "players") {
     mount.innerHTML = `
       <div class="card">
         <div class="card-header">
           <div>
-            <h2 class="card-title">Jogadores (${players.length})</h2>
-            <p class="card-muted">Cadastre e gerencie os membros do clube aqui.</p>
+            <h2 class="card-title">Perfis de Jogadores (${memberPlayers.length})</h2>
+            <p class="card-muted">A conta de Admin não aparece nas estatísticas. Cadastre aqui todos os perfis que jogam e pontuam (inclusive o seu perfil de jogador).</p>
           </div>
           <button type="button" class="btn btn-primary btn-sm" id="btn-new-player">${icon(
             "plus",
@@ -1170,51 +1171,53 @@ export async function renderAdminPage(container, { currentUser, refreshApp }) {
           )} Novo Jogador</button>
         </div>
 
-        <div class="table-wrap">
-          <table class="data-table" style="min-width:580px;">
-            <thead>
-              <tr>
-                <th>Apelido</th>
-                <th>Cargo</th>
-                <th>Troféus</th>
-                <th>Poder</th>
-                <th>Situação</th>
-                <th>Ações</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${players
-                .map(
-                  (p) => `
-                <tr class="${p.active ? "" : "row-inactive"}">
-                  <td><strong>${escapeHtml(p.nickname)}</strong></td>
-                  <td><span class="badge ${roleBadgeClass(p.role)}">${roleLabel(p.role)}</span></td>
-                  <td class="mono">${formatNumber(p.trophies)}</td>
-                  <td class="mono">${p.account_power_pct}%</td>
-                  <td>
-                    <span class="badge ${p.active ? "badge-green" : "badge-neutral"}">
-                      ${p.active ? "Ativo" : "Inativo"}
-                    </span>
-                  </td>
-                  <td>
-                    <div class="btn-group">
-                      <button type="button" class="btn btn-secondary btn-sm" data-edit-player="${escapeHtml(
-                        p.id
-                      )}">Editar</button>
-                      <button type="button" class="btn ${
-                        p.active ? "btn-danger" : "btn-green"
-                      } btn-sm" data-toggle-player="${escapeHtml(p.id)}" data-next-active="${
-                    p.active ? "false" : "true"
-                  }">${p.active ? "Desativar" : "Ativar"}</button>
-                    </div>
-                  </td>
+        ${
+          memberPlayers.length === 0
+            ? `<div class="empty-state">Nenhum perfil de jogador cadastrado.</div>`
+            : `
+          <div class="table-wrap">
+            <table class="data-table" style="min-width:480px;">
+              <thead>
+                <tr>
+                  <th>Apelido</th>
+                  <th>Poder</th>
+                  <th>Situação</th>
+                  <th>Ações</th>
                 </tr>
-              `
-                )
-                .join("")}
-            </tbody>
-          </table>
-        </div>
+              </thead>
+              <tbody>
+                ${memberPlayers
+                  .map(
+                    (p) => `
+                  <tr class="${p.active ? "" : "row-inactive"}">
+                    <td><strong>${escapeHtml(p.nickname)}</strong></td>
+                    <td class="mono">${p.account_power_pct}%</td>
+                    <td>
+                      <span class="badge ${p.active ? "badge-green" : "badge-neutral"}">
+                        ${p.active ? "Ativo" : "Inativo"}
+                      </span>
+                    </td>
+                    <td>
+                      <div class="btn-group">
+                        <button type="button" class="btn btn-secondary btn-sm" data-edit-player="${escapeHtml(
+                          p.id
+                        )}">Editar</button>
+                        <button type="button" class="btn ${
+                          p.active ? "btn-danger" : "btn-green"
+                        } btn-sm" data-toggle-player="${escapeHtml(p.id)}" data-next-active="${
+                      p.active ? "false" : "true"
+                    }">${p.active ? "Desativar" : "Ativar"}</button>
+                      </div>
+                    </td>
+                  </tr>
+                `
+                  )
+                  .join("")}
+              </tbody>
+            </table>
+          </div>
+        `
+        }
       </div>
     `;
 
@@ -1229,27 +1232,11 @@ export async function renderAdminPage(container, { currentUser, refreshApp }) {
                 player?.nickname || ""
               )}" />
             </div>
-            <div class="form-grid cols-3">
-              <div class="field">
-                <label for="pl-role">Cargo</label>
-                <select id="pl-role" name="role" class="select">
-                  <option value="membro" ${!player || player.role === "membro" ? "selected" : ""}>Membro</option>
-                  <option value="co_lider" ${player?.role === "co_lider" ? "selected" : ""}>Co-líder</option>
-                  <option value="lider" ${player?.role === "lider" ? "selected" : ""}>Admin</option>
-                </select>
-              </div>
-              <div class="field">
-                <label for="pl-trophies">Troféus</label>
-                <input id="pl-trophies" name="trophies" type="number" min="0" class="input mono" required value="${escapeHtml(
-                  player?.trophies ?? 550
-                )}" />
-              </div>
-              <div class="field">
-                <label for="pl-power">Poder (%)</label>
-                <input id="pl-power" name="account_power_pct" type="number" min="100" max="5000" class="input mono" required value="${escapeHtml(
-                  player?.account_power_pct ?? 250
-                )}" />
-              </div>
+            <div class="field">
+              <label for="pl-power">Poder da Conta (%)</label>
+              <input id="pl-power" name="account_power_pct" type="number" min="100" max="5000" class="input mono" required value="${escapeHtml(
+                player?.account_power_pct ?? 250
+              )}" />
             </div>
             <div class="modal-footer">
               <button type="button" class="btn btn-ghost" data-close-modal>Cancelar</button>
@@ -1265,8 +1252,8 @@ export async function renderAdminPage(container, { currentUser, refreshApp }) {
               await repository.upsertPlayer({
                 id: player?.id,
                 nickname: f.nickname.value,
-                role: f.role.value,
-                trophies: Number(f.trophies.value),
+                role: "membro",
+                trophies: player?.trophies ?? 0,
                 account_power_pct: Number(f.account_power_pct.value),
                 active: player ? player.active : true,
               });

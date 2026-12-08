@@ -5,8 +5,8 @@
 import { createSeedData } from "./seed.js";
 import { generateId, parsePointsK, validateDeckCards } from "../utils/sanitize.js";
 
-const STORAGE_KEY = "olimpiabr_pof_v6";
-const SESSION_KEY = "olimpiabr_pof_session_v6";
+const STORAGE_KEY = "olimpiabr_pof_v7";
+const SESSION_KEY = "olimpiabr_pof_session_v7";
 
 function deepClone(obj) {
   return JSON.parse(JSON.stringify(obj));
@@ -109,9 +109,110 @@ export const mockAdapter = {
     return deepClone(db.club_settings);
   },
 
-  // ---------------- CATÁLOGO DE CARTAS ----------------
+  // ---------------- CATÁLOGO DE CARTAS (CRUD ADMIN) ----------------
   async getCardCatalog() {
     return deepClone(loadDb().card_catalog);
+  },
+
+  async upsertCard(cardData) {
+    const db = loadDb();
+    const namePt = String(cardData.name_pt || "").trim();
+    const nameOrig = String(cardData.name || namePt).trim();
+    if (!namePt) throw new Error("O nome da carta em português é obrigatório.");
+    const cost = Number(cardData.cost);
+    if (![3, 5, 8].includes(cost)) throw new Error("O custo da carta deve ser 3, 5 ou 8.");
+    const rarity = ["R", "E", "L"].includes(cardData.rarity) ? cardData.rarity : "R";
+    const tags = Array.isArray(cardData.tags) && cardData.tags.length ? cardData.tags : ["dano"];
+    const variant = ["I", "II", "III"].includes(cardData.variant) ? cardData.variant : null;
+
+    const payload = {
+      name: nameOrig,
+      name_pt: namePt,
+      cost,
+      rarity,
+      tags,
+      ability_text: String(cardData.ability_text || "").trim(),
+      base_card_id: variant ? cardData.base_card_id || null : null,
+      variant,
+      image_url: cardData.image_url || null,
+    };
+
+    if (cardData.id) {
+      const idx = db.card_catalog.findIndex((c) => c.id === cardData.id);
+      if (idx === -1) throw new Error("Carta não encontrada.");
+      db.card_catalog[idx] = { ...db.card_catalog[idx], ...payload };
+      saveDb(db);
+      return deepClone(db.card_catalog[idx]);
+    }
+
+    const created = {
+      id: generateId(`c${cost}`),
+      ...payload,
+    };
+    db.card_catalog.unshift(created);
+    saveDb(db);
+    return deepClone(created);
+  },
+
+  async deleteCard(cardId) {
+    const db = loadDb();
+    const inUse = db.decks.some(
+      (d) =>
+        (d.cards_cost3 || []).includes(cardId) ||
+        (d.cards_cost5 || []).includes(cardId) ||
+        (d.cards_cost8 || []).includes(cardId)
+    );
+    if (inUse) {
+      throw new Error(
+        "Esta carta está em uso em um ou mais decks montados. Edite os decks antes de removê-la."
+      );
+    }
+    db.card_catalog = db.card_catalog.filter((c) => c.id !== cardId);
+    db.player_cards = (db.player_cards || []).filter((pc) => pc.card_id !== cardId);
+    saveDb(db);
+    return true;
+  },
+
+  // ---------------- CATÁLOGO DE CAPITÃES (CRUD ADMIN) ----------------
+  async getCaptains() {
+    return deepClone(loadDb().captains || []);
+  },
+
+  async upsertCaptain(captainData) {
+    const db = loadDb();
+    db.captains = db.captains || [];
+    const namePt = String(captainData.name_pt || "").trim();
+    const nameOrig = String(captainData.name || namePt).trim();
+    if (!namePt) throw new Error("O nome do capitão é obrigatório.");
+    const rarity = ["R", "E", "L"].includes(captainData.rarity) ? captainData.rarity : "L";
+
+    const payload = {
+      name: nameOrig,
+      name_pt: namePt,
+      rarity,
+      ability_text: String(captainData.ability_text || "").trim(),
+      image_url: captainData.image_url || null,
+    };
+
+    if (captainData.id) {
+      const idx = db.captains.findIndex((c) => c.id === captainData.id);
+      if (idx === -1) throw new Error("Capitão não encontrado.");
+      db.captains[idx] = { ...db.captains[idx], ...payload };
+      saveDb(db);
+      return deepClone(db.captains[idx]);
+    }
+
+    const created = { id: generateId("cap"), ...payload };
+    db.captains.unshift(created);
+    saveDb(db);
+    return deepClone(created);
+  },
+
+  async deleteCaptain(captainId) {
+    const db = loadDb();
+    db.captains = (db.captains || []).filter((c) => c.id !== captainId);
+    saveDb(db);
+    return true;
   },
 
   // ---------------- JOGADORES ----------------
@@ -492,12 +593,13 @@ export const mockAdapter = {
     }
     const base = createSeedData();
     const normalized = {
-      version: 4,
+      version: 7,
       club_settings: { ...base.club_settings, ...(payload.club_settings || {}) },
       card_catalog:
         Array.isArray(payload.card_catalog) && payload.card_catalog.length
           ? payload.card_catalog
           : base.card_catalog,
+      captains: Array.isArray(payload.captains) ? payload.captains : [],
       players: payload.players,
       player_cards: Array.isArray(payload.player_cards) ? payload.player_cards : [],
       weeks: payload.weeks,
