@@ -1,6 +1,5 @@
 /**
- * Página 4 — Catálogo de Cartas (79 cartas de Plants on Fire).
- * Filtrável por custo (3/5/8), raridade (R/E/L), papel (8 tags) e busca por texto.
+ * Catálogo de 79 Cartas em Português (BR) — grade filtrável por custo, raridade, papel e busca.
  */
 
 import { repository } from "../data/repository.js";
@@ -30,7 +29,7 @@ export async function renderCardsPage(container) {
       if (state.rarity !== "all" && c.rarity !== state.rarity) return false;
       if (state.role !== "all" && !c.tags.includes(state.role)) return false;
       if (q) {
-        const hay = `${c.name} ${c.name_pt} ${c.ability_text} ${c.tags.join(" ")}`.toLowerCase();
+        const hay = `${c.name_pt} ${c.name} ${c.ability_text} ${c.tags.join(" ")}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -46,7 +45,7 @@ export async function renderCardsPage(container) {
     if (!mount) return;
 
     if (list.length === 0) {
-      mount.innerHTML = `<div class="card empty-state">Nenhuma carta encontrada com os filtros atuais.</div>`;
+      mount.innerHTML = `<div class="card empty-state">Nenhuma carta encontrada.</div>`;
       return;
     }
 
@@ -60,14 +59,15 @@ export async function renderCardsPage(container) {
               : `<span style="font-size:1.15rem;" aria-hidden="true">${cardRoleEmoji(
                   c.tags
                 )}</span>`;
+            const titlePt = c.name_pt || c.name;
             return `
             <article class="catalog-card rarity-${escapeHtml(c.rarity)}">
-              <div style="display:flex; justify-content:space-between; align-items:center; gap:0.5rem;">
+              <div style="display:flex; justify-content:space-between; align-items:center; gap:0.45rem;">
                 <div style="display:flex; align-items:center; gap:0.45rem; min-width:0;">
-                  <span class="cost-pill cost-${c.cost}" title="Custo ${c.cost} Suncoins">${c.cost}</span>
+                  <span class="cost-pill cost-${c.cost}" title="Custo ${c.cost} Moedas Solares">${c.cost}</span>
                   ${emblem}
-                  <strong style="font-size:0.93rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">
-                    ${escapeHtml(c.name)}${c.variant ? ` ${escapeHtml(c.variant)}` : ""}
+                  <strong style="font-size:0.92rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">
+                    ${escapeHtml(titlePt)}${c.variant ? ` ${escapeHtml(c.variant)}` : ""}
                   </strong>
                 </div>
                 <span class="badge badge-rarity-${escapeHtml(c.rarity)}">${rarityLabel(
@@ -75,7 +75,7 @@ export async function renderCardsPage(container) {
             )}</span>
               </div>
 
-              <p class="card-muted" style="font-size:0.81rem;">${escapeHtml(c.ability_text)}</p>
+              <p class="card-muted" style="font-size:0.8rem;">${escapeHtml(c.ability_text)}</p>
 
               <div style="display:flex; flex-wrap:wrap; gap:0.3rem; margin-top:auto;">
                 ${c.tags
@@ -96,7 +96,7 @@ export async function renderCardsPage(container) {
         <div>
           <h1 class="page-title">Catálogo de Cartas</h1>
           <p class="page-subtitle">
-            79 Minions organizados por custo (3 / 5 / 8), raridade e papel. Decks exigem 3 de cada custo, sem misturar base e variante.
+            79 plantas organizadas por custo (3 / 5 / 8), raridade e papel.
           </p>
         </div>
         <span id="cards-count-badge" class="badge badge-neutral"></span>
@@ -109,7 +109,7 @@ export async function renderCardsPage(container) {
             id="cards-search"
             type="search"
             class="input"
-            placeholder="Buscar por nome ou habilidade…"
+            placeholder="Buscar nome ou habilidade…"
             autocomplete="off"
           />
 
@@ -130,15 +130,15 @@ export async function renderCardsPage(container) {
               .join("")}
           </div>
 
-          <label for="cards-rarity-filter" class="sr-only">Filtrar por raridade</label>
+          <label for="cards-rarity-filter" class="sr-only">Raridade</label>
           <select id="cards-rarity-filter" class="select">
             <option value="all">Todas raridades</option>
-            <option value="R">Rara (R)</option>
-            <option value="E">Épica (E)</option>
-            <option value="L">Lendária (L)</option>
+            <option value="R">Rara</option>
+            <option value="E">Épica</option>
+            <option value="L">Lendária</option>
           </select>
 
-          <label for="cards-role-filter" class="sr-only">Filtrar por papel</label>
+          <label for="cards-role-filter" class="sr-only">Papel</label>
           <select id="cards-role-filter" class="select">
             <option value="all">Todos os papéis</option>
             ${CARD_ROLES.map(

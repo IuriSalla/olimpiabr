@@ -1,7 +1,5 @@
 /**
- * Página 2 — Tabela de Progressão do Clube.
- * Colunas: nickname, cargo, troféus, Power %, melhor por chefe (3),
- * total semana, total acumulado, última atualização.
+ * Ranking / Tabela de Jogadores — enxuta, clara e 100% em Português (BR).
  */
 
 import { repository } from "../data/repository.js";
@@ -24,15 +22,11 @@ export async function renderPlayersPage(container) {
     search: "",
     role: "all",
     onlyBelowGoal: false,
-    showInactive: false,
     sortKey: "currentWeekTotalK",
     sortDir: "desc",
   };
 
   function getValue(p, key) {
-    if (key === "boss_beetlejuice") return p.bossScores.capn_beetlejuice;
-    if (key === "boss_wasp") return p.bossScores.queen_wasp;
-    if (key === "boss_golden") return p.bossScores.golden_beetle;
     if (key === "role") return ROLE_ORDER[p.role] || 0;
     if (key === "lastUpdate") return new Date(p.lastUpdate || 0).getTime();
     return Number(p[key]) || 0;
@@ -41,7 +35,7 @@ export async function renderPlayersPage(container) {
   function getFilteredAndSorted() {
     const query = state.search.trim().toLowerCase();
     const filtered = playerStats.filter((p) => {
-      if (!state.showInactive && !p.active) return false;
+      if (!p.active) return false;
       if (state.role !== "all" && p.role !== state.role) return false;
       if (state.onlyBelowGoal && !p.belowGoal) return false;
       if (query && !p.nickname.toLowerCase().includes(query)) return false;
@@ -70,16 +64,13 @@ export async function renderPlayersPage(container) {
   function renderTable() {
     const rows = getFilteredAndSorted();
     const countEl = container.querySelector("#players-count-label");
-    if (countEl) countEl.textContent = `${rows.length} membros`;
+    if (countEl) countEl.textContent = `${rows.length} jogadores`;
 
     const columns = [
       { key: "nickname", label: "Jogador" },
       { key: "role", label: "Cargo" },
       { key: "trophies", label: "Troféus" },
-      { key: "account_power_pct", label: "Power" },
-      { key: "boss_beetlejuice", label: "Beetlejuice" },
-      { key: "boss_wasp", label: "Q. Wasp" },
-      { key: "boss_golden", label: "G. Beetle" },
+      { key: "account_power_pct", label: "Poder" },
       { key: "currentWeekTotalK", label: "Semana" },
       { key: "totalAccumulatedK", label: "Acumulado" },
       { key: "lastUpdate", label: "Atualização" },
@@ -89,13 +80,13 @@ export async function renderPlayersPage(container) {
     if (!mount) return;
 
     if (rows.length === 0) {
-      mount.innerHTML = `<div class="empty-state">Nenhum membro encontrado com os filtros aplicados.</div>`;
+      mount.innerHTML = `<div class="empty-state">Nenhum jogador encontrado.</div>`;
       return;
     }
 
     mount.innerHTML = `
       <div class="table-wrap">
-        <table class="data-table">
+        <table class="data-table" style="min-width:600px;">
           <thead>
             <tr>
               ${columns
@@ -120,62 +111,36 @@ export async function renderPlayersPage(container) {
           </thead>
           <tbody>
             ${rows
-              .map((p) => {
-                const rowClasses = [
-                  p.belowGoal ? "row-below-goal" : "",
-                  !p.active ? "row-inactive" : "",
-                ]
-                  .filter(Boolean)
-                  .join(" ");
-
-                const statusTag = !p.active
-                  ? `<span class="badge badge-neutral">Inativo</span>`
-                  : p.belowGoal
-                  ? `<span class="badge badge-danger">Abaixo</span>`
-                  : "";
-
-                const pendTag =
-                  p.pendingCount > 0
-                    ? `<span class="badge badge-warning">${p.pendingCount} pend.</span>`
-                    : "";
-
-                return `
-                <tr class="${rowClasses}">
-                  <td>
-                    <div style="display:flex; flex-wrap:wrap; align-items:center; gap:0.4rem;">
-                      <a href="#/players/${encodeURIComponent(p.id)}" class="player-link">
-                        ${escapeHtml(p.nickname)}
-                      </a>
-                      ${statusTag}
-                      ${pendTag}
-                    </div>
-                  </td>
-                  <td><span class="badge ${roleBadgeClass(p.role)}">${roleLabel(p.role)}</span></td>
-                  <td class="mono">${formatNumber(p.trophies)}</td>
-                  <td class="mono">${p.account_power_pct}%</td>
-                  <td class="mono">${
-                    p.bossScores.capn_beetlejuice
-                      ? formatPointsK(p.bossScores.capn_beetlejuice)
-                      : "—"
-                  }</td>
-                  <td class="mono">${
-                    p.bossScores.queen_wasp ? formatPointsK(p.bossScores.queen_wasp) : "—"
-                  }</td>
-                  <td class="mono">${
-                    p.bossScores.golden_beetle ? formatPointsK(p.bossScores.golden_beetle) : "—"
-                  }</td>
-                  <td class="mono" style="font-weight:700; color:${
-                    p.belowGoal ? "var(--status-danger-text)" : "var(--brand-green-bright)"
-                  };">
-                    ${formatPointsK(p.currentWeekTotalK)}
-                  </td>
-                  <td class="mono">${formatPointsK(p.totalAccumulatedK)}</td>
-                  <td class="card-muted mono" style="font-size:0.76rem;">
-                    ${formatDateTime(p.lastUpdate)}
-                  </td>
-                </tr>
-              `;
-              })
+              .map(
+                (p) => `
+              <tr class="${p.belowGoal ? "row-below-goal" : ""}">
+                <td>
+                  <div style="display:flex; flex-wrap:wrap; align-items:center; gap:0.4rem;">
+                    <a href="#/players/${encodeURIComponent(p.id)}" class="player-link">
+                      ${escapeHtml(p.nickname)}
+                    </a>
+                    ${
+                      p.belowGoal
+                        ? `<span class="badge badge-danger">Abaixo da meta</span>`
+                        : ""
+                    }
+                  </div>
+                </td>
+                <td><span class="badge ${roleBadgeClass(p.role)}">${roleLabel(p.role)}</span></td>
+                <td class="mono">${formatNumber(p.trophies)}</td>
+                <td class="mono">${p.account_power_pct}%</td>
+                <td class="mono" style="font-weight:700; color:${
+                  p.belowGoal ? "var(--status-danger-text)" : "var(--brand-green-bright)"
+                };">
+                  ${formatPointsK(p.currentWeekTotalK)}
+                </td>
+                <td class="mono">${formatPointsK(p.totalAccumulatedK)}</td>
+                <td class="card-muted mono" style="font-size:0.76rem;">
+                  ${formatDateTime(p.lastUpdate)}
+                </td>
+              </tr>
+            `
+              )
               .join("")}
           </tbody>
         </table>
@@ -200,13 +165,11 @@ export async function renderPlayersPage(container) {
     <section class="page-section">
       <div class="page-header">
         <div>
-          <h1 class="page-title">Progressão dos Membros</h1>
+          <h1 class="page-title">Ranking do Clube</h1>
           <p class="page-subtitle">
             ${escapeHtml(
               currentWeek ? currentWeek.label : "Clube"
-            )} · Meta semanal: <strong class="mono">${formatPointsK(
-    minWeekPointsK
-  )}</strong> · Clique em um jogador para ver a evolução semanal.
+            )} · Meta semanal: <strong class="mono">${formatPointsK(minWeekPointsK)}</strong>
           </p>
         </div>
         <span id="players-count-label" class="badge badge-neutral"></span>
@@ -214,16 +177,16 @@ export async function renderPlayersPage(container) {
 
       <div class="card">
         <div class="toolbar" style="margin-bottom:1rem;">
-          <label for="players-search" class="sr-only">Buscar membro</label>
+          <label for="players-search" class="sr-only">Buscar jogador</label>
           <input
             id="players-search"
             type="search"
             class="input"
-            placeholder="Buscar por apelido…"
+            placeholder="Buscar apelido…"
             autocomplete="off"
           />
 
-          <label for="players-role-filter" class="sr-only">Filtrar por cargo</label>
+          <label for="players-role-filter" class="sr-only">Cargo</label>
           <select id="players-role-filter" class="select">
             <option value="all">Todos os cargos</option>
             <option value="lider">Admin</option>
@@ -234,11 +197,6 @@ export async function renderPlayersPage(container) {
           <label class="filter-pill">
             <input id="players-below-goal" type="checkbox" />
             <span>Abaixo da meta</span>
-          </label>
-
-          <label class="filter-pill">
-            <input id="players-show-inactive" type="checkbox" />
-            <span>Incluir inativos</span>
           </label>
         </div>
 
@@ -257,10 +215,6 @@ export async function renderPlayersPage(container) {
   });
   container.querySelector("#players-below-goal")?.addEventListener("change", (e) => {
     state.onlyBelowGoal = e.target.checked;
-    renderTable();
-  });
-  container.querySelector("#players-show-inactive")?.addEventListener("change", (e) => {
-    state.showInactive = e.target.checked;
     renderTable();
   });
 

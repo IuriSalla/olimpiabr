@@ -41,8 +41,13 @@ export const supabaseAdapter = {
   },
 
   async setCurrentSessionPlayerId(_playerId) {
-    // Em produção, usar supabase.auth.signInWithOtp / signInWithOAuth / signOut
+    // Em produção, usar supabase.auth.signInWithOtp / signInWithOAuth
     return notConfigured("setCurrentSessionPlayerId");
+  },
+
+  async logoutSession() {
+    // Em produção: await supabase.auth.signOut();
+    return notConfigured("logoutSession");
   },
 
   // ---------------- CLUB SETTINGS ----------------

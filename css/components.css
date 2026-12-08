@@ -914,41 +914,282 @@
   margin: 0.65rem 0;
 }
 
-/* Seletor de cartas por custo no Admin */
-.picker-list {
+/* ==========================================================================
+   Tela de Login [Jogador | Admin]
+   ========================================================================== */
+.login-shell {
+  min-height: calc(100dvh - 140px);
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
-  gap: 0.45rem;
-  max-height: 220px;
-  overflow-y: auto;
-  padding: 0.45rem;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border-subtle);
-  background: var(--bg-input);
+  place-items: center;
+  padding: 1rem 0;
 }
 
-.picker-chip-btn {
+.login-card {
+  width: 100%;
+  max-width: 420px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  padding: 1.5rem;
+  box-shadow: var(--shadow-md);
+  display: flex;
+  flex-direction: column;
+  gap: 1.1rem;
+}
+
+.login-brand {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 0.45rem;
+}
+
+.login-mode-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.3rem;
+  padding: 0.28rem;
+  border-radius: var(--radius-md);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+}
+
+.login-mode-btn {
+  padding: 0.56rem 0.75rem;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  font-weight: 700;
+  font-size: 0.88rem;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.login-mode-btn.is-active {
+  background: var(--bg-surface);
+  color: var(--brand-fire-bright);
+  box-shadow: var(--shadow-sm);
+}
+
+.admin-pick-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.admin-pick-btn {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 0.35rem;
-  padding: 0.42rem 0.56rem;
-  border-radius: 7px;
+  gap: 0.65rem;
+  width: 100%;
+  padding: 0.72rem 0.9rem;
+  border-radius: var(--radius-md);
   border: 1px solid var(--border-subtle);
-  background: var(--bg-surface);
+  background: var(--bg-elevated);
   color: var(--text-primary);
-  font-size: 0.77rem;
-  font-weight: 600;
   text-align: left;
   cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
 }
 
-.picker-chip-btn:hover {
+.admin-pick-btn:hover {
+  border-color: var(--brand-fire);
+  background: var(--bg-card-hover);
+}
+
+/* ==========================================================================
+   Montador de Deck — Padrão do Jogo (Grade 4 em cima + 4 em baixo = 4x2)
+   ========================================================================== */
+.deck-slots-board {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0.55rem;
+}
+
+@media (min-width: 600px) {
+  .deck-slots-board {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.deck-slot-group {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  padding: 0.55rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.deck-slot-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.35rem;
+}
+
+.deck-slot-tile {
+  aspect-ratio: 1 / 1.08;
+  border-radius: 8px;
+  border: 1.5px dashed var(--border-strong);
+  background: var(--bg-input);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.18rem;
+  padding: 0.25rem;
+  text-align: center;
+  font-size: 0.66rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  cursor: default;
+}
+
+.deck-slot-tile.is-filled {
+  border-style: solid;
+  cursor: pointer;
+  color: var(--text-primary);
+}
+
+.deck-slot-tile.is-filled.rarity-R {
+  border-color: var(--rarity-r-border);
+  background: var(--rarity-r-bg);
+}
+
+.deck-slot-tile.is-filled.rarity-E {
+  border-color: var(--rarity-e-border);
+  background: var(--rarity-e-bg);
+}
+
+.deck-slot-tile.is-filled.rarity-L {
+  border-color: var(--rarity-l-border);
+  background: var(--rarity-l-bg);
+}
+
+.deck-slot-tile.is-filled:hover {
+  opacity: 0.8;
+}
+
+.game-card-grid-4x2 {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.48rem;
+}
+
+.game-card-tile {
+  position: relative;
+  min-height: 92px;
+  padding: 0.5rem 0.35rem 0.45rem;
+  border-radius: 10px;
+  border: 1.5px solid var(--border-subtle);
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.28rem;
+  text-align: center;
+  cursor: pointer;
+  transition: border-color 0.14s ease, transform 0.12s ease, background 0.14s ease;
+}
+
+.game-card-tile.rarity-R {
+  border-top: 3px solid var(--rarity-r);
+}
+
+.game-card-tile.rarity-E {
+  border-top: 3px solid var(--rarity-e);
+}
+
+.game-card-tile.rarity-L {
+  border-top: 3px solid var(--rarity-l);
+}
+
+.game-card-tile:hover {
   border-color: var(--brand-green);
+  transform: translateY(-1px);
 }
 
-.picker-chip-btn.is-picked {
+.game-card-tile.is-picked {
   border-color: var(--brand-fire);
   background: var(--brand-fire-dim);
-  color: var(--brand-fire-bright);
+  box-shadow: inset 0 0 0 1px var(--border-fire);
 }
+
+.game-card-tile-cost {
+  position: absolute;
+  top: 5px;
+  left: 5px;
+  width: 19px;
+  height: 19px;
+  border-radius: 5px;
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  font-weight: 800;
+  color: #fff;
+  display: grid;
+  place-items: center;
+}
+
+.game-card-tile-cost.cost-3 { background: var(--cost-3); }
+.game-card-tile-cost.cost-5 { background: var(--cost-5); }
+.game-card-tile-cost.cost-8 { background: var(--cost-8); }
+
+.game-card-tile-check {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--brand-fire);
+  color: #fff;
+  font-size: 0.68rem;
+  font-weight: 800;
+  display: grid;
+  place-items: center;
+}
+
+.game-card-tile-emoji {
+  font-size: 1.35rem;
+  line-height: 1;
+  margin-top: 0.35rem;
+}
+
+.game-card-tile-name {
+  font-size: 0.72rem;
+  font-weight: 600;
+  line-height: 1.18;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.pager-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-top: 0.45rem;
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+}
+
+.user-pill-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.25rem 0.35rem 0.25rem 0.65rem;
+  border-radius: var(--radius-full);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+

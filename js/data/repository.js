@@ -14,9 +14,10 @@ const activeAdapter = mockAdapter;
 // const activeAdapter = supabaseAdapter;
 
 export const repository = {
-  // Sessão / Auth
+  // Sessão / Autenticação
   getCurrentSessionPlayerId: () => activeAdapter.getCurrentSessionPlayerId(),
   setCurrentSessionPlayerId: (id) => activeAdapter.setCurrentSessionPlayerId(id),
+  logoutSession: () => activeAdapter.logoutSession(),
 
   // Configurações do Clube
   getClubSettings: () => activeAdapter.getClubSettings(),

@@ -1,12 +1,13 @@
 /**
- * Ponto de entrada da aplicação Olímpia BR — Plants on Fire (Corrida do Clube).
- * Roteamento hash: #/home, #/players, #/players/:id, #/race, #/race/:bossKey,
- * #/cards, #/player, #/admin.
+ * Ponto de entrada da aplicação Olímpia BR — Plants on Fire.
+ * Inclui tela de Login dedicada (#/login) separando a experiência [Jogador | Admin].
  */
 
 import { repository } from "./data/repository.js";
 import { renderNavigation } from "./components/navbar.js";
 import { showToast } from "./components/toast.js";
+import { isAdmin } from "./utils/permissions.js";
+import { renderLoginPage } from "./pages/login.js";
 import { renderHomePage } from "./pages/home.js";
 import { renderPlayersPage } from "./pages/players.js";
 import { renderPlayerDetailPage } from "./pages/playerDetail.js";
@@ -19,7 +20,7 @@ let currentCleanup = null;
 
 function parseRoute() {
   const rawHash = window.location.hash.replace(/^#\/?/, "").trim();
-  const segments = rawHash ? rawHash.split("/").filter(Boolean) : ["home"];
+  const segments = rawHash ? rawHash.split("/").filter(Boolean) : ["login"];
   const root = segments[0];
 
   if (root === "players" && segments[1]) {
@@ -39,6 +40,8 @@ function parseRoute() {
   }
 
   switch (root) {
+    case "login":
+      return { navKey: "login", page: "login", params: {} };
     case "home":
       return { navKey: "home", page: "home", params: {} };
     case "players":
@@ -70,22 +73,33 @@ async function renderApp() {
       repository.getScoreEntries({ status: "pending" }),
     ]);
 
-    const currentUser =
-      players.find((p) => p.id === sessionPlayerId) || players[0] || null;
+    const currentUser = sessionPlayerId
+      ? players.find((p) => p.id === sessionPlayerId) || null
+      : null;
 
-    const route = parseRoute();
+    let route = parseRoute();
+
+    // Se não há sessão ativa, exibe a tela de Login [Jogador | Admin]
+    if (!currentUser && route.page !== "login") {
+      window.location.hash = "#/login";
+      route = { navKey: "login", page: "login", params: {} };
+    }
+
+    // Se já está logado e acessou #/login, leva direto à tela do seu perfil
+    if (currentUser && route.page === "login") {
+      const dest = isAdmin(currentUser) ? "#/admin" : "#/player";
+      window.location.hash = dest;
+      return;
+    }
 
     renderNavigation({
       activeRoute: route.navKey,
-      players,
       currentUser,
       pendingCount: pendingEntries.length,
-      onSwitchUser: async (playerId) => {
-        await repository.setCurrentSessionPlayerId(playerId);
-        const chosen = players.find((p) => p.id === playerId);
-        if (chosen) {
-          showToast(`Sessão simulada: ${chosen.nickname}`, "info", 2200);
-        }
+      onLogout: async () => {
+        await repository.logoutSession();
+        showToast("Você saiu da conta.", "info", 2000);
+        window.location.hash = "#/login";
         await renderApp();
       },
       onThemeChanged: () => {
@@ -101,6 +115,14 @@ async function renderApp() {
 
     let cleanup = null;
     switch (route.page) {
+      case "login":
+        cleanup = await renderLoginPage(mainEl, {
+          onLoggedIn: async (mode) => {
+            window.location.hash = mode === "admin" ? "#/admin" : "#/player";
+            await renderApp();
+          },
+        });
+        break;
       case "home":
         cleanup = await renderHomePage(mainEl, pageContext);
         break;
@@ -136,7 +158,7 @@ async function renderApp() {
     mainEl.innerHTML = `
       <section class="page-section">
         <div class="alert alert-danger" role="alert">
-          <span>Ocorreu um erro ao carregar o painel. Recarregue a página ou restaure os dados locais.</span>
+          <span>Ocorreu um erro ao carregar o painel. Recarregue a página.</span>
         </div>
       </section>
     `;
@@ -145,8 +167,5 @@ async function renderApp() {
 
 window.addEventListener("hashchange", renderApp);
 window.addEventListener("DOMContentLoaded", () => {
-  if (!window.location.hash) {
-    window.location.hash = "#/home";
-  }
   renderApp();
 });

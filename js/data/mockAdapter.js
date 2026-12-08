@@ -1,13 +1,12 @@
 /**
- * Adaptador MOCK (JSON + localStorage) alinhado ao modelo real do Plants on Fire
- * (Corrida de Pontos do Clube: semanas, 3 chefes, catálogo de 79 cartas, decks 3-5-8).
+ * Adaptador MOCK (JSON + localStorage) — Olímpia BR (Corrida do Clube).
  */
 
 import { createSeedData } from "./seed.js";
 import { generateId, parsePointsK, validateDeckCards } from "../utils/sanitize.js";
 
-const STORAGE_KEY = "olimpiabr_pof_club_race_v3";
-const SESSION_KEY = "olimpiabr_pof_session_player_v3";
+const STORAGE_KEY = "olimpiabr_pof_v4";
+const SESSION_KEY = "olimpiabr_pof_session_v4";
 
 function deepClone(obj) {
   return JSON.parse(JSON.stringify(obj));
@@ -29,7 +28,7 @@ function loadDb() {
       }
     }
   } catch (err) {
-    console.warn("Falha ao ler localStorage, restaurando seed:", err);
+    console.warn("Falha ao ler armazenamento local, restaurando base inicial:", err);
   }
   const seeded = createSeedData();
   saveDb(seeded);
@@ -41,19 +40,26 @@ function saveDb(db) {
 }
 
 export const mockAdapter = {
-  // ---------------- SESSÃO (MOCK) ----------------
+  // ---------------- SESSÃO (LOGIN SIMULADO) ----------------
   async getCurrentSessionPlayerId() {
     const db = loadDb();
     const saved = localStorage.getItem(SESSION_KEY);
     if (saved && db.players.some((p) => p.id === saved)) return saved;
-    const fallback = db.players[0]?.id ?? null;
-    if (fallback) localStorage.setItem(SESSION_KEY, fallback);
-    return fallback;
+    return null; // null => exibe tela de login [Jogador | Admin]
   },
 
   async setCurrentSessionPlayerId(playerId) {
+    if (!playerId) {
+      localStorage.removeItem(SESSION_KEY);
+      return null;
+    }
     localStorage.setItem(SESSION_KEY, playerId);
     return playerId;
+  },
+
+  async logoutSession() {
+    localStorage.removeItem(SESSION_KEY);
+    return true;
   },
 
   // ---------------- CONFIGURAÇÕES DO CLUBE ----------------
@@ -73,7 +79,7 @@ export const mockAdapter = {
     return deepClone(loadDb().card_catalog);
   },
 
-  // ---------------- PLAYERS & PLAYER_CARDS ----------------
+  // ---------------- JOGADORES ----------------
   async getPlayers() {
     return deepClone(loadDb().players);
   },
@@ -108,6 +114,13 @@ export const mockAdapter = {
       return deepClone(db.players[idx]);
     }
 
+    const exists = db.players.find(
+      (p) => p.nickname.toLowerCase() === nickname.toLowerCase()
+    );
+    if (exists) {
+      throw new Error(`Já existe um jogador com o apelido "${nickname}".`);
+    }
+
     const created = {
       id: generateId("pl"),
       nickname,
@@ -131,7 +144,7 @@ export const mockAdapter = {
     return deepClone(player);
   },
 
-  // ---------------- WEEKS & BOSSES ----------------
+  // ---------------- SEMANAS & CHEFES ----------------
   async getWeeks() {
     return deepClone(loadDb().weeks).sort(
       (a, b) => new Date(b.start_at).getTime() - new Date(a.start_at).getTime()
@@ -141,7 +154,7 @@ export const mockAdapter = {
   async upsertWeek(weekData) {
     const db = loadDb();
     const label = String(weekData.label || "").trim();
-    if (!label) throw new Error("O rótulo da semana é obrigatório.");
+    if (!label) throw new Error("O nome da semana é obrigatório.");
 
     if (weekData.id) {
       const idx = db.weeks.findIndex((w) => w.id === weekData.id);
@@ -168,7 +181,6 @@ export const mockAdapter = {
     };
     db.weeks.push(created);
 
-    // Cria automaticamente os 3 chefes fixos para a nova semana
     const defaultBosses = [
       { boss_key: "capn_beetlejuice", order: 1 },
       { boss_key: "queen_wasp", order: 2 },
@@ -181,7 +193,7 @@ export const mockAdapter = {
         boss_key: b.boss_key,
         modifier_name: "Modificador a definir",
         modifier_text: "Descreva a regra semanal deste chefe.",
-        how_to_win: "Quebre o escudo do chefe e evite perder vida do Capitão.",
+        how_to_win: "Quebre o escudo do chefe e proteja a vida do Capitão.",
         order: b.order,
       });
     });
@@ -212,7 +224,7 @@ export const mockAdapter = {
 
   async upsertBoss(bossData) {
     const db = loadDb();
-    if (!bossData.id) throw new Error("ID do chefe é obrigatório.");
+    if (!bossData.id) throw new Error("Identificador do chefe é obrigatório.");
     const idx = db.bosses.findIndex((b) => b.id === bossData.id);
     if (idx === -1) throw new Error("Chefe não encontrado.");
 
@@ -226,7 +238,7 @@ export const mockAdapter = {
     return deepClone(db.bosses[idx]);
   },
 
-  // ---------------- DECKS & BOSS_DECKS ----------------
+  // ---------------- DECKS & VÍNCULOS ----------------
   async listDecks() {
     return deepClone(loadDb().decks);
   },
@@ -242,9 +254,7 @@ export const mockAdapter = {
       deckData.cards_cost8,
       db.card_catalog
     );
-    if (!validation.valid) {
-      throw new Error(validation.error);
-    }
+    if (!validation.valid) throw new Error(validation.error);
 
     const payload = {
       name,
@@ -303,7 +313,7 @@ export const mockAdapter = {
     return this.getBossDecks(bossId);
   },
 
-  // ---------------- SCORE ENTRIES (EM K) ----------------
+  // ---------------- PONTUAÇÕES ----------------
   async getScoreEntries(filters = {}) {
     let list = loadDb().score_entries;
     if (filters.playerId) list = list.filter((s) => s.player_id === filters.playerId);
@@ -371,7 +381,7 @@ export const mockAdapter = {
     const idx = db.score_entries.findIndex((s) => s.id === entryId);
     if (idx === -1) throw new Error("Lançamento não encontrado.");
     if (!["approved", "rejected"].includes(status)) {
-      throw new Error("Status de revisão inválido.");
+      throw new Error("Situação de revisão inválida.");
     }
 
     const current = db.score_entries[idx];
@@ -393,7 +403,7 @@ export const mockAdapter = {
     return deepClone(db.score_entries[idx]);
   },
 
-  // ---------------- DECK VOTES (unique player_id + boss_id) ----------------
+  // ---------------- VOTOS ----------------
   async getDeckVotes(filters = {}) {
     let list = loadDb().deck_votes;
     if (filters.bossId) list = list.filter((v) => v.boss_id === filters.bossId);
@@ -443,13 +453,11 @@ export const mockAdapter = {
       !Array.isArray(payload.bosses) ||
       !Array.isArray(payload.decks)
     ) {
-      throw new Error(
-        "JSON inválido. Esperado backup com players, weeks, bosses e decks."
-      );
+      throw new Error("Arquivo inválido. É esperado um backup JSON completo do clube.");
     }
     const base = createSeedData();
     const normalized = {
-      version: 3,
+      version: 4,
       club_settings: { ...base.club_settings, ...(payload.club_settings || {}) },
       card_catalog:
         Array.isArray(payload.card_catalog) && payload.card_catalog.length
@@ -471,7 +479,7 @@ export const mockAdapter = {
   async resetDemoData() {
     const fresh = createSeedData();
     saveDb(fresh);
-    localStorage.setItem(SESSION_KEY, fresh.players[0].id);
+    localStorage.removeItem(SESSION_KEY);
     return deepClone(fresh);
   },
 };

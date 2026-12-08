@@ -125,11 +125,11 @@ export function validateDeckCards(cardsCost3, cardsCost5, cardsCost8, catalog) {
       if (card.cost !== g.cost) {
         return {
           valid: false,
-          error: `"${card.name}" é de custo ${card.cost}, mas foi colocada no grupo de custo ${g.cost}.`,
+          error: `"${card.name_pt || card.name}" é de custo ${card.cost}, mas está no grupo de custo ${g.cost}.`,
         };
       }
       if (seenIds.has(card.id)) {
-        return { valid: false, error: `A carta "${card.name}" está duplicada no deck.` };
+        return { valid: false, error: `A carta "${card.name_pt || card.name}" está duplicada no deck.` };
       }
       seenIds.add(card.id);
 
@@ -137,7 +137,7 @@ export function validateDeckCards(cardsCost3, cardsCost5, cardsCost8, catalog) {
       if (seenBaseRoots.has(rootId)) {
         return {
           valid: false,
-          error: `Não é permitido usar uma carta base e sua variante juntas ("${card.name}").`,
+          error: `Não é permitido usar uma carta base e sua variante juntas ("${card.name_pt || card.name}").`,
         };
       }
       seenBaseRoots.add(rootId);
