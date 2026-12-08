@@ -1,9 +1,9 @@
 /**
  * CAMADA DE DADOS ABSTRATA (Repository Pattern) — Olímpia BR (Corrida do Clube).
  *
- * PONTO DE TROCA PARA SUPABASE:
- * Quando o backend Supabase estiver ligado, basta trocar `activeAdapter` abaixo
- * de `mockAdapter` para `supabaseAdapter` sem alterar nenhuma página.
+ * Inclui cache em memória com deduplicação de requisições e invalidação imediata
+ * em qualquer escrita, garantindo navegação instantânea (0ms) entre páginas e abas
+ * enquanto mantém sincronização real com o Supabase PostgreSQL.
  */
 
 import { supabaseAdapter } from "./supabaseAdapter.js";
@@ -14,67 +14,224 @@ import { isAdmin } from "../utils/permissions.js";
 // Adaptador ativo: Supabase PostgreSQL real (troque por mockAdapter para testes offline)
 const activeAdapter = supabaseAdapter;
 
+// ============================================================================
+// Cache em memória + deduplicação de requisições em voo
+// ============================================================================
+const CACHE_TTL_MS = {
+  card_catalog: 120_000,
+  captains: 120_000,
+  default: 45_000,
+};
+
+const _cache = new Map(); // key -> { data, expiresAt }
+const _inflight = new Map(); // key -> Promise
+let _dashboardCtxCache = null;
+
+function getCached(key, fetcher) {
+  const now = Date.now();
+  const hit = _cache.get(key);
+  if (hit && hit.expiresAt > now) {
+    return Promise.resolve(hit.data);
+  }
+  if (_inflight.has(key)) {
+    return _inflight.get(key);
+  }
+  const ttl = CACHE_TTL_MS[key] || CACHE_TTL_MS.default;
+  const promise = Promise.resolve()
+    .then(fetcher)
+    .then((data) => {
+      _cache.set(key, { data, expiresAt: Date.now() + ttl });
+      _inflight.delete(key);
+      return data;
+    })
+    .catch((err) => {
+      _inflight.delete(key);
+      throw err;
+    });
+  _inflight.set(key, promise);
+  return promise;
+}
+
+function invalidate(...keys) {
+  _dashboardCtxCache = null;
+  if (keys.length === 0) {
+    _cache.clear();
+    return;
+  }
+  keys.forEach((k) => _cache.delete(k));
+}
+
 export const repository = {
-  // Sessão / Autenticação
+  clearCache: () => invalidate(),
+
+  // ---------------- SESSÃO / AUTENTICAÇÃO ----------------
   getCurrentSessionPlayerId: () => activeAdapter.getCurrentSessionPlayerId(),
   setCurrentSessionPlayerId: (id) => activeAdapter.setCurrentSessionPlayerId(id),
-  logoutSession: () => activeAdapter.logoutSession(),
+  logoutSession: async () => {
+    const res = await activeAdapter.logoutSession();
+    invalidate();
+    return res;
+  },
   verifyAdminPassword: (password) => activeAdapter.verifyAdminPassword(password),
   updateAdminPassword: (newPassword) => activeAdapter.updateAdminPassword(newPassword),
 
-  // Configurações do Clube
-  getClubSettings: () => activeAdapter.getClubSettings(),
-  updateClubSettings: (patch) => activeAdapter.updateClubSettings(patch),
+  // ---------------- CONFIGURAÇÕES DO CLUBE ----------------
+  getClubSettings: () => getCached("club_settings", () => activeAdapter.getClubSettings()),
+  updateClubSettings: async (patch) => {
+    const updated = await activeAdapter.updateClubSettings(patch);
+    invalidate("club_settings");
+    _cache.set("club_settings", {
+      data: updated,
+      expiresAt: Date.now() + CACHE_TTL_MS.default,
+    });
+    return updated;
+  },
 
-  // Catálogo de Cartas & Capitães
-  getCardCatalog: () => activeAdapter.getCardCatalog(),
-  upsertCard: (card) => activeAdapter.upsertCard(card),
-  deleteCard: (cardId) => activeAdapter.deleteCard(cardId),
-  getCaptains: () => activeAdapter.getCaptains(),
-  upsertCaptain: (captain) => activeAdapter.upsertCaptain(captain),
-  deleteCaptain: (captainId) => activeAdapter.deleteCaptain(captainId),
+  // ---------------- CATÁLOGO DE CARTAS & CAPITÃES ----------------
+  getCardCatalog: () => getCached("card_catalog", () => activeAdapter.getCardCatalog()),
+  upsertCard: async (card) => {
+    const saved = await activeAdapter.upsertCard(card);
+    invalidate("card_catalog");
+    return saved;
+  },
+  deleteCard: async (cardId) => {
+    const ok = await activeAdapter.deleteCard(cardId);
+    invalidate("card_catalog", "player_cards");
+    return ok;
+  },
+  getCaptains: () => getCached("captains", () => activeAdapter.getCaptains()),
+  upsertCaptain: async (captain) => {
+    const saved = await activeAdapter.upsertCaptain(captain);
+    invalidate("captains");
+    return saved;
+  },
+  deleteCaptain: async (captainId) => {
+    const ok = await activeAdapter.deleteCaptain(captainId);
+    invalidate("captains");
+    return ok;
+  },
 
-  // Jogadores & Níveis de Cartas
-  getPlayers: () => activeAdapter.getPlayers(),
-  getPlayerById: (id) => activeAdapter.getPlayerById(id),
-  getPlayerCards: (playerId = null) => activeAdapter.getPlayerCards(playerId),
-  upsertPlayer: (player) => activeAdapter.upsertPlayer(player),
-  togglePlayerActive: (playerId, active) => activeAdapter.togglePlayerActive(playerId, active),
+  // ---------------- JOGADORES ----------------
+  getPlayers: () => getCached("players", () => activeAdapter.getPlayers()),
+  getPlayerById: async (id) => {
+    const list = await repository.getPlayers();
+    return list.find((p) => p.id === id) || null;
+  },
+  getPlayerCards: async (playerId = null) => {
+    const list = await getCached("player_cards", () => activeAdapter.getPlayerCards());
+    return playerId ? list.filter((pc) => pc.player_id === playerId) : list;
+  },
+  upsertPlayer: async (player) => {
+    const saved = await activeAdapter.upsertPlayer(player);
+    invalidate("players");
+    return saved;
+  },
+  togglePlayerActive: async (playerId, active) => {
+    const saved = await activeAdapter.togglePlayerActive(playerId, active);
+    invalidate("players");
+    return saved;
+  },
 
-  // Semanas & Chefes (Corrida do Clube)
-  getWeeks: () => activeAdapter.getWeeks(),
-  upsertWeek: (week) => activeAdapter.upsertWeek(week),
-  deleteWeek: (weekId) => activeAdapter.deleteWeek(weekId),
-  getBosses: (weekId = null) => activeAdapter.getBosses(weekId),
-  upsertBoss: (boss) => activeAdapter.upsertBoss(boss),
+  // ---------------- SEMANAS & CHEFES ----------------
+  getWeeks: () => getCached("weeks", () => activeAdapter.getWeeks()),
+  upsertWeek: async (week) => {
+    const saved = await activeAdapter.upsertWeek(week);
+    invalidate("weeks", "bosses");
+    return saved;
+  },
+  deleteWeek: async (weekId) => {
+    const ok = await activeAdapter.deleteWeek(weekId);
+    invalidate("weeks", "bosses", "boss_decks", "score_entries", "deck_votes");
+    return ok;
+  },
+  getBosses: async (weekId = null) => {
+    const list = await getCached("bosses", () => activeAdapter.getBosses());
+    return weekId ? list.filter((b) => b.week_id === weekId) : list;
+  },
+  upsertBoss: async (boss) => {
+    const saved = await activeAdapter.upsertBoss(boss);
+    invalidate("bosses");
+    return saved;
+  },
 
-  // Decks 3-5-8 & Vínculos por Chefe
-  listDecks: () => activeAdapter.listDecks(),
-  upsertDeck: (deck) => activeAdapter.upsertDeck(deck),
-  deleteDeck: (deckId) => activeAdapter.deleteDeck(deckId),
-  getBossDecks: (bossId = null) => activeAdapter.getBossDecks(bossId),
-  setBossDecks: (bossId, orderedDeckIds) => activeAdapter.setBossDecks(bossId, orderedDeckIds),
+  // ---------------- DECKS & VÍNCULOS ----------------
+  listDecks: () => getCached("decks", () => activeAdapter.listDecks()),
+  upsertDeck: async (deck) => {
+    const saved = await activeAdapter.upsertDeck(deck);
+    invalidate("decks");
+    return saved;
+  },
+  deleteDeck: async (deckId) => {
+    const ok = await activeAdapter.deleteDeck(deckId);
+    invalidate("decks", "boss_decks", "deck_votes");
+    return ok;
+  },
+  getBossDecks: async (bossId = null) => {
+    const list = await getCached("boss_decks", () => activeAdapter.getBossDecks());
+    return bossId ? list.filter((bd) => bd.boss_id === bossId) : list;
+  },
+  setBossDecks: async (bossId, orderedDeckIds) => {
+    const saved = await activeAdapter.setBossDecks(bossId, orderedDeckIds);
+    invalidate("boss_decks");
+    return saved;
+  },
 
-  // Pontuações em K & Aprovações
-  getScoreEntries: (filters = {}) => activeAdapter.getScoreEntries(filters),
-  upsertScore: (entry) => activeAdapter.upsertScore(entry),
-  reviewScore: (entryId, review) => activeAdapter.reviewScore(entryId, review),
+  // ---------------- PONTUAÇÕES ----------------
+  getScoreEntries: async (filters = {}) => {
+    const all = await getCached("score_entries", () => activeAdapter.getScoreEntries());
+    let list = all;
+    if (filters.playerId) list = list.filter((s) => s.player_id === filters.playerId);
+    if (filters.bossId) list = list.filter((s) => s.boss_id === filters.bossId);
+    if (filters.status) list = list.filter((s) => s.status === filters.status);
+    return list;
+  },
+  upsertScore: async (entry) => {
+    const saved = await activeAdapter.upsertScore(entry);
+    invalidate("score_entries");
+    return saved;
+  },
+  reviewScore: async (entryId, review) => {
+    const saved = await activeAdapter.reviewScore(entryId, review);
+    invalidate("score_entries");
+    return saved;
+  },
 
-  // Votos em Decks
-  getDeckVotes: (filters = {}) => activeAdapter.getDeckVotes(filters),
-  castVote: (vote) => activeAdapter.castVote(vote),
+  // ---------------- VOTOS ----------------
+  getDeckVotes: async (filters = {}) => {
+    const all = await getCached("deck_votes", () => activeAdapter.getDeckVotes());
+    let list = all;
+    if (filters.bossId) list = list.filter((v) => v.boss_id === filters.bossId);
+    if (filters.playerId) list = list.filter((v) => v.player_id === filters.playerId);
+    return list;
+  },
+  castVote: async (vote) => {
+    const saved = await activeAdapter.castVote(vote);
+    invalidate("deck_votes");
+    return saved;
+  },
 
-  // Backup / Restauração
+  // ---------------- BACKUP ----------------
   exportAllData: () => activeAdapter.exportAllData(),
-  importAllData: (payload) => activeAdapter.importAllData(payload),
-  resetDemoData: () => activeAdapter.resetDemoData(),
+  importAllData: async (payload) => {
+    const res = await activeAdapter.importAllData(payload);
+    invalidate();
+    return res;
+  },
+  resetDemoData: async () => {
+    const res = await activeAdapter.resetDemoData();
+    invalidate();
+    return res;
+  },
 
   /**
-   * Snapshot consolidado para a Corrida de Pontos do Clube:
-   * calcula a melhor pontuação aprovada de cada jogador em cada chefe da semana atual,
-   * total semanal (em K), total acumulado (em K) e status frente à meta semanal.
+   * Snapshot consolidado para a Corrida de Pontos do Clube (com cache instantâneo).
    */
   async getDashboardContext() {
+    const now = Date.now();
+    if (_dashboardCtxCache && _dashboardCtxCache.expiresAt > now) {
+      return _dashboardCtxCache.data;
+    }
+
     const [
       clubSettings,
       cardCatalog,
@@ -114,7 +271,6 @@ export const repository = {
     const approvedEntries = scoreEntries.filter((s) => s.status === "approved");
     const pendingEntries = scoreEntries.filter((s) => s.status === "pending");
 
-    // 3 Metas Gerais definidas pelo Admin (não por fase)
     const generalGoals = {
       goal_1_k: Number(clubSettings.goal_1_k) || 100,
       goal_2_k: Number(clubSettings.goal_2_k) || 180,
@@ -122,8 +278,7 @@ export const repository = {
     };
     const minWeekPointsK = generalGoals.goal_1_k;
 
-    // Regra do clube: pode enviar N vezes, mas só conta a ÚLTIMA pontuação aprovada de cada chefe.
-    // (`approvedEntries` já vem ordenado por `created_at DESC`, então o primeiro encontrado é o último enviado.)
+    // Regra do clube: só conta a ÚLTIMA pontuação aprovada de cada chefe.
     const latestByPlayerBoss = new Map();
     approvedEntries.forEach((entry) => {
       const key = `${entry.player_id}::${entry.boss_id}`;
@@ -133,8 +288,6 @@ export const repository = {
     });
 
     const bossByKeyCurrent = new Map(currentWeekBosses.map((b) => [b.boss_key, b]));
-
-    // Estatísticas apenas de perfis de JOGADORES (conta Admin não entra no ranking nem métricas do clube)
     const memberPlayers = players.filter((p) => !isAdmin(p));
 
     const playerStats = memberPlayers.map((player) => {
@@ -156,7 +309,6 @@ export const repository = {
           (bossScores.capn_beetlejuice + bossScores.queen_wasp + bossScores.golden_beetle) * 10
         ) / 10;
 
-      // Acumulado somando a última pontuação aprovada de cada chefe em todas as semanas
       let totalAccumulatedK = 0;
       bosses.forEach((b) => {
         totalAccumulatedK += latestByPlayerBoss.get(`${player.id}::${b.id}`) || 0;
@@ -180,7 +332,7 @@ export const repository = {
       };
     });
 
-    return {
+    const ctx = {
       clubSettings,
       generalGoals,
       cardCatalog,
@@ -202,5 +354,8 @@ export const repository = {
       minWeekPointsK,
       bestByPlayerBoss: latestByPlayerBoss,
     };
+
+    _dashboardCtxCache = { data: ctx, expiresAt: Date.now() + CACHE_TTL_MS.default };
+    return ctx;
   },
 };

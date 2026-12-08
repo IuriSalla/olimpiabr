@@ -18,6 +18,9 @@ const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_iOGJDZ5aW3MmHOxYqLlktA_mNbQuZga
 const SESSION_PLAYER_KEY = "olimpiabr_sb_session_player_id";
 const ADMIN_TOKEN_KEY = "olimpiabr_sb_admin_token";
 
+// Evita chamar RPC admin_check_session em toda troca de página (valida 1x por carregamento)
+let adminSessionVerifiedInMemory = false;
+
 function getStorage() {
   return typeof localStorage !== "undefined" ? localStorage : null;
 }
@@ -140,15 +143,16 @@ export const supabaseAdapter = {
     const saved = storage?.getItem(SESSION_PLAYER_KEY) || null;
     if (!saved) return null;
 
-    // Se havia um token admin salvo, confirma se ainda está válido no servidor
+    // Valida o token admin no servidor apenas 1 vez por carregamento da página
     const token = getAdminToken();
-    if (token) {
+    if (token && !adminSessionVerifiedInMemory) {
       const valid = await sbRpc("admin_check_session", { p_token: token }).catch(() => false);
       if (!valid) {
         setAdminToken(null);
         storage?.removeItem(SESSION_PLAYER_KEY);
         return null;
       }
+      adminSessionVerifiedInMemory = true;
     }
     return saved;
   },
@@ -165,6 +169,7 @@ export const supabaseAdapter = {
 
   async logoutSession() {
     const token = getAdminToken();
+    adminSessionVerifiedInMemory = false;
     if (token) {
       await sbRpc("admin_logout", { p_token: token }).catch(() => {});
     }
@@ -177,6 +182,7 @@ export const supabaseAdapter = {
     const res = await sbRpc("admin_login", { input_password: String(password || "") });
     if (res && res.ok && res.token) {
       setAdminToken(res.token);
+      adminSessionVerifiedInMemory = true;
       return true;
     }
     return false;
