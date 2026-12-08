@@ -461,6 +461,7 @@ export const mockAdapter = {
   },
 
   async upsertScore({
+    id = null,
     player_id,
     boss_id,
     points_k,
@@ -476,22 +477,23 @@ export const mockAdapter = {
     }
 
     const now = new Date().toISOString();
-    const existingPendingIdx = db.score_entries.findIndex(
-      (s) => s.player_id === player_id && s.boss_id === boss_id && s.status === "pending"
-    );
-
-    if (existingPendingIdx !== -1) {
-      db.score_entries[existingPendingIdx] = {
-        ...db.score_entries[existingPendingIdx],
+    if (id) {
+      const idx = db.score_entries.findIndex((s) => s.id === id && s.player_id === player_id);
+      if (idx === -1) throw new Error("Lançamento não encontrado para edição.");
+      db.score_entries[idx] = {
+        ...db.score_entries[idx],
+        boss_id,
         points_k: parsedK,
         deck_id: deck_id || null,
         hp_lost_note: String(hp_lost_note || "").trim(),
         note: String(note || "").trim(),
         screenshot_url: screenshot_url || null,
+        status: "pending",
+        reviewed_by: null,
         created_at: now,
       };
       saveDb(db);
-      return deepClone(db.score_entries[existingPendingIdx]);
+      return deepClone(db.score_entries[idx]);
     }
 
     const created = {

@@ -1396,15 +1396,12 @@ export async function renderAdminPage(container, { currentUser, refreshApp }) {
 
         <div class="card">
           <div class="card-header">
-            <h2 class="card-title">Importar ou Limpar Dados</h2>
+            <h2 class="card-title">Banco de Dados Conectado</h2>
+            <span class="badge badge-green">Supabase ativo</span>
           </div>
-          <div class="field" style="margin-bottom:0.85rem;">
-            <label for="import-json-file">Restaurar arquivo JSON</label>
-            <input id="import-json-file" type="file" accept="application/json,.json" class="input" />
-          </div>
-          <button type="button" class="btn btn-danger btn-sm" id="btn-reset-demo">
-            Restaurar base inicial limpa
-          </button>
+          <p class="card-muted" style="font-size:0.84rem;">
+            Todas as alterações feitas no painel (cartas, imagens Base64, capitães, jogadores, metas, decks e pontuações) são salvas em tempo real no PostgreSQL do Supabase.
+          </p>
         </div>
       </div>
     </div>

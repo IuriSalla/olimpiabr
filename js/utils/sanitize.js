@@ -44,6 +44,10 @@ export function sanitizeImageSrc(raw) {
   if (!raw || typeof raw !== "string") return null;
   const trimmed = raw.trim();
   if (!trimmed) return null;
+  // Permite imagens locais versionadas na pasta ./img/ ou ./assets/
+  if (/^\.\/(img|assets)\/[a-z0-9._/-]+\.(png|jpe?g|webp|gif)$/i.test(trimmed)) {
+    return trimmed;
+  }
   if (/^data:image\/(png|jpeg|jpg|webp|gif);base64,[a-z0-9+/=\s]+$/i.test(trimmed)) {
     return trimmed;
   }

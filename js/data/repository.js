@@ -6,13 +6,13 @@
  * de `mockAdapter` para `supabaseAdapter` sem alterar nenhuma página.
  */
 
-import { mockAdapter } from "./mockAdapter.js";
-// import { supabaseAdapter } from "./supabaseAdapter.js";
+import { supabaseAdapter } from "./supabaseAdapter.js";
+// import { mockAdapter } from "./mockAdapter.js";
 import { evaluatePlayerGoals, getWeekStatus } from "../utils/sanitize.js";
 import { isAdmin } from "../utils/permissions.js";
 
-const activeAdapter = mockAdapter;
-// const activeAdapter = supabaseAdapter;
+// Adaptador ativo: Supabase PostgreSQL real (troque por mockAdapter para testes offline)
+const activeAdapter = supabaseAdapter;
 
 export const repository = {
   // Sessão / Autenticação
@@ -122,12 +122,14 @@ export const repository = {
     };
     const minWeekPointsK = generalGoals.goal_1_k;
 
-    // Melhor pontuação aprovada por (player_id, boss_id)
-    const bestByPlayerBoss = new Map();
+    // Regra do clube: pode enviar N vezes, mas só conta a ÚLTIMA pontuação aprovada de cada chefe.
+    // (`approvedEntries` já vem ordenado por `created_at DESC`, então o primeiro encontrado é o último enviado.)
+    const latestByPlayerBoss = new Map();
     approvedEntries.forEach((entry) => {
       const key = `${entry.player_id}::${entry.boss_id}`;
-      const prev = bestByPlayerBoss.get(key) || 0;
-      if (entry.points_k > prev) bestByPlayerBoss.set(key, entry.points_k);
+      if (!latestByPlayerBoss.has(key)) {
+        latestByPlayerBoss.set(key, Number(entry.points_k) || 0);
+      }
     });
 
     const bossByKeyCurrent = new Map(currentWeekBosses.map((b) => [b.boss_key, b]));
@@ -145,7 +147,7 @@ export const repository = {
       for (const bossKey of Object.keys(bossScores)) {
         const bObj = bossByKeyCurrent.get(bossKey);
         if (bObj) {
-          bossScores[bossKey] = bestByPlayerBoss.get(`${player.id}::${bObj.id}`) || 0;
+          bossScores[bossKey] = latestByPlayerBoss.get(`${player.id}::${bObj.id}`) || 0;
         }
       }
 
@@ -154,10 +156,10 @@ export const repository = {
           (bossScores.capn_beetlejuice + bossScores.queen_wasp + bossScores.golden_beetle) * 10
         ) / 10;
 
-      // Acumulado somando a melhor pontuação em cada chefe de todas as semanas
+      // Acumulado somando a última pontuação aprovada de cada chefe em todas as semanas
       let totalAccumulatedK = 0;
       bosses.forEach((b) => {
-        totalAccumulatedK += bestByPlayerBoss.get(`${player.id}::${b.id}`) || 0;
+        totalAccumulatedK += latestByPlayerBoss.get(`${player.id}::${b.id}`) || 0;
       });
       totalAccumulatedK = Math.round(totalAccumulatedK * 10) / 10;
 
@@ -198,7 +200,7 @@ export const repository = {
       currentWeek,
       currentWeekBosses,
       minWeekPointsK,
-      bestByPlayerBoss,
+      bestByPlayerBoss: latestByPlayerBoss,
     };
   },
 };

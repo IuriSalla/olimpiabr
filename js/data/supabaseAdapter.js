@@ -1,389 +1,530 @@
 /**
  * ============================================================================
- * ESQUELETO DO ADAPTADOR SUPABASE (Postgres + Auth + RLS) — Corrida do Clube
+ * ADAPTADOR SUPABASE REAL (PostgreSQL + PostgREST + RPCs Seguros)
  * ============================================================================
  *
- * COMO ATIVAR:
- * 1. Execute `supabase/schema.sql` e `supabase/seed_admins.sql` no SQL Editor.
- * 2. Preencha SUPABASE_URL e SUPABASE_PUBLISHABLE_KEY abaixo (NUNCA use Secret Key).
- * 3. Descomente o import do SDK via CDN e as consultas abaixo.
- * 4. Em `js/data/repository.js`, troque `mockAdapter` por `supabaseAdapter`.
+ * Usa exclusivamente a Publishable Key pública do Supabase (segura para GitHub Pages)
+ * combinada com RLS nas tabelas e funções RPC `SECURITY DEFINER` protegidas por
+ * token de sessão administrativo (`public.admin_sessions`).
+ *
+ * Nenhuma Secret Key ou senha de banco existe neste arquivo.
  */
 
-// import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm";
+import { parsePointsK, validateDeckCards } from "../utils/sanitize.js";
 
-const SUPABASE_URL = "https://SEU-PROJETO.supabase.co";
-const SUPABASE_PUBLISHABLE_KEY = "SUA_CHAVE_PUBLISHABLE_AQUI";
+const SUPABASE_URL = "https://qbrjiuftxwskmfzahieg.supabase.co";
+const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_iOGJDZ5aW3MmHOxYqLlktA_mNbQuZga";
 
-// const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
+const SESSION_PLAYER_KEY = "olimpiabr_sb_session_player_id";
+const ADMIN_TOKEN_KEY = "olimpiabr_sb_admin_token";
 
-function notConfigured(methodName) {
-  throw new Error(
-    `supabaseAdapter.${methodName}() não está ativo. Configure e ative em js/data/repository.js.`
-  );
+function getStorage() {
+  return typeof localStorage !== "undefined" ? localStorage : null;
+}
+
+function getAdminToken() {
+  try {
+    return (
+      (typeof sessionStorage !== "undefined" && sessionStorage.getItem(ADMIN_TOKEN_KEY)) ||
+      (typeof localStorage !== "undefined" && localStorage.getItem(ADMIN_TOKEN_KEY)) ||
+      null
+    );
+  } catch {
+    return null;
+  }
+}
+
+function setAdminToken(token) {
+  try {
+    if (typeof sessionStorage !== "undefined") {
+      if (token) sessionStorage.setItem(ADMIN_TOKEN_KEY, token);
+      else sessionStorage.removeItem(ADMIN_TOKEN_KEY);
+    }
+    if (typeof localStorage !== "undefined") {
+      if (token) localStorage.setItem(ADMIN_TOKEN_KEY, token);
+      else localStorage.removeItem(ADMIN_TOKEN_KEY);
+    }
+  } catch (_) {}
+}
+
+function headers(extra = {}) {
+  return {
+    apikey: SUPABASE_PUBLISHABLE_KEY,
+    Authorization: `Bearer ${SUPABASE_PUBLISHABLE_KEY}`,
+    "Content-Type": "application/json",
+    ...extra,
+  };
+}
+
+async function sbGet(table, query = "") {
+  const url = `${SUPABASE_URL}/rest/v1/${table}${query ? `?${query}` : ""}`;
+  const res = await fetch(url, { method: "GET", headers: headers() });
+  const text = await res.text();
+  if (!res.ok) {
+    let msg = `Erro ao consultar ${table} (${res.status})`;
+    try {
+      const parsed = JSON.parse(text);
+      if (parsed?.message) msg = parsed.message;
+    } catch (_) {}
+    throw new Error(msg);
+  }
+  return text ? JSON.parse(text) : [];
+}
+
+async function sbRpc(fnName, params = {}) {
+  const url = `${SUPABASE_URL}/rest/v1/rpc/${fnName}`;
+  const res = await fetch(url, {
+    method: "POST",
+    headers: headers(),
+    body: JSON.stringify(params),
+  });
+  const text = await res.text();
+  if (!res.ok) {
+    let msg = `Erro ao executar ${fnName} (${res.status})`;
+    try {
+      const parsed = JSON.parse(text);
+      if (parsed?.message) msg = parsed.message;
+    } catch (_) {}
+    throw new Error(msg);
+  }
+  return text ? JSON.parse(text) : null;
+}
+
+function requireAdminToken() {
+  const token = getAdminToken();
+  if (!token) {
+    throw new Error("Sessão de administrador expirada. Saia e entre novamente como Admin.");
+  }
+  return token;
+}
+
+function normalizeNumber(val, fallback = 0) {
+  const n = Number(val);
+  return Number.isFinite(n) ? n : fallback;
+}
+
+function normalizeSettings(row) {
+  if (!row) {
+    return {
+      club_name: "Olímpia BR",
+      member_limit: 50,
+      attempts_per_boss: 3,
+      goal_1_k: 100,
+      goal_2_k: 180,
+      goal_3_k: 250,
+      ranking_rule_note: "",
+    };
+  }
+  return {
+    ...row,
+    member_limit: normalizeNumber(row.member_limit, 50),
+    attempts_per_boss: normalizeNumber(row.attempts_per_boss, 3),
+    goal_1_k: normalizeNumber(row.goal_1_k, 100),
+    goal_2_k: normalizeNumber(row.goal_2_k, 180),
+    goal_3_k: normalizeNumber(row.goal_3_k, 250),
+  };
+}
+
+function normalizeScore(row) {
+  if (!row) return row;
+  return {
+    ...row,
+    points_k: normalizeNumber(row.points_k, 0),
+  };
 }
 
 export const supabaseAdapter = {
-  // ---------------- AUTH ----------------
+  // ---------------- SESSÃO & AUTENTICAÇÃO ADMIN ----------------
   async getCurrentSessionPlayerId() {
-    /*
-    const { data: { user } } = await supabase.auth.getUser();
-    if (!user) return null;
-    const { data, error } = await supabase
-      .from("players")
-      .select("id")
-      .eq("auth_user_id", user.id)
-      .single();
-    if (error) return null;
-    return data.id;
-    */
-    return notConfigured("getCurrentSessionPlayerId");
+    const storage = getStorage();
+    const saved = storage?.getItem(SESSION_PLAYER_KEY) || null;
+    if (!saved) return null;
+
+    // Se havia um token admin salvo, confirma se ainda está válido no servidor
+    const token = getAdminToken();
+    if (token) {
+      const valid = await sbRpc("admin_check_session", { p_token: token }).catch(() => false);
+      if (!valid) {
+        setAdminToken(null);
+        storage?.removeItem(SESSION_PLAYER_KEY);
+        return null;
+      }
+    }
+    return saved;
   },
 
-  async setCurrentSessionPlayerId(_playerId) {
-    // Em produção, usar supabase.auth.signInWithOtp / signInWithOAuth
-    return notConfigured("setCurrentSessionPlayerId");
+  async setCurrentSessionPlayerId(playerId) {
+    const storage = getStorage();
+    if (!playerId) {
+      storage?.removeItem(SESSION_PLAYER_KEY);
+      return null;
+    }
+    storage?.setItem(SESSION_PLAYER_KEY, playerId);
+    return playerId;
   },
 
   async logoutSession() {
-    // Em produção: await supabase.auth.signOut();
-    return notConfigured("logoutSession");
-  },
-
-  async verifyAdminPassword(_password) {
-    /*
-    // Valida a senha diretamente no Postgres via RPC SECURITY DEFINER (sem expor o hash):
-    const { data, error } = await supabase.rpc("verify_admin_password", {
-      input_password: password,
-    });
-    if (error) throw error;
-    return Boolean(data);
-    */
-    return notConfigured("verifyAdminPassword");
-  },
-
-  async updateAdminPassword(_newPassword) {
-    /*
-    const { error } = await supabase.rpc("set_admin_password", {
-      new_password: newPassword,
-    });
-    if (error) throw error;
-    return true;
-    */
-    return notConfigured("updateAdminPassword");
-  },
-
-  // ---------------- CLUB SETTINGS ----------------
-  async getClubSettings() {
-    /*
-    const { data, error } = await supabase.from("club_settings").select("*").single();
-    if (error) throw error;
-    return data;
-    */
-    return notConfigured("getClubSettings");
-  },
-
-  async updateClubSettings(_patch) {
-    /*
-    const { data, error } = await supabase
-      .from("club_settings").update(patch).eq("id", 1).select().single();
-    if (error) throw error;
-    return data;
-    */
-    return notConfigured("updateClubSettings");
-  },
-
-  // ---------------- CARD CATALOG & CAPTAINS ----------------
-  async getCardCatalog() {
-    /*
-    const { data, error } = await supabase
-      .from("card_catalog").select("*").order("cost").order("name_pt");
-    if (error) throw error;
-    return data;
-    */
-    return notConfigured("getCardCatalog");
-  },
-
-  async upsertCard(_cardData) {
-    /*
-    const { data, error } = await supabase.from("card_catalog").upsert(cardData).select().single();
-    if (error) throw error;
-    return data;
-    */
-    return notConfigured("upsertCard");
-  },
-
-  async deleteCard(_cardId) {
-    /*
-    const { error } = await supabase.from("card_catalog").delete().eq("id", cardId);
-    if (error) throw error;
-    return true;
-    */
-    return notConfigured("deleteCard");
-  },
-
-  async getCaptains() {
-    /*
-    const { data, error } = await supabase.from("captains").select("*").order("name_pt");
-    if (error) throw error;
-    return data;
-    */
-    return notConfigured("getCaptains");
-  },
-
-  async upsertCaptain(_captainData) {
-    /*
-    const { data, error } = await supabase.from("captains").upsert(captainData).select().single();
-    if (error) throw error;
-    return data;
-    */
-    return notConfigured("upsertCaptain");
-  },
-
-  async deleteCaptain(_captainId) {
-    /*
-    const { error } = await supabase.from("captains").delete().eq("id", captainId);
-    if (error) throw error;
-    return true;
-    */
-    return notConfigured("deleteCaptain");
-  },
-
-  // ---------------- PLAYERS & PLAYER_CARDS ----------------
-  async getPlayers() {
-    /*
-    const { data, error } = await supabase
-      .from("players").select("*").order("account_power_pct", { ascending: false });
-    if (error) throw error;
-    return data;
-    */
-    return notConfigured("getPlayers");
-  },
-
-  async getPlayerById(_id) {
-    /*
-    const { data, error } = await supabase.from("players").select("*").eq("id", id).single();
-    if (error) throw error;
-    return data;
-    */
-    return notConfigured("getPlayerById");
-  },
-
-  async getPlayerCards(_playerId = null) {
-    /*
-    let q = supabase.from("player_cards").select("*");
-    if (playerId) q = q.eq("player_id", playerId);
-    const { data, error } = await q;
-    if (error) throw error;
-    return data;
-    */
-    return notConfigured("getPlayerCards");
-  },
-
-  async upsertPlayer(_playerData) {
-    /*
-    const { data, error } = await supabase.from("players").upsert(playerData).select().single();
-    if (error) throw error;
-    return data;
-    */
-    return notConfigured("upsertPlayer");
-  },
-
-  async togglePlayerActive(_playerId, _active) {
-    /*
-    const { data, error } = await supabase
-      .from("players").update({ active }).eq("id", playerId).select().single();
-    if (error) throw error;
-    return data;
-    */
-    return notConfigured("togglePlayerActive");
-  },
-
-  // ---------------- WEEKS & BOSSES ----------------
-  async getWeeks() {
-    /*
-    const { data, error } = await supabase
-      .from("weeks").select("*").order("start_at", { ascending: false });
-    if (error) throw error;
-    return data;
-    */
-    return notConfigured("getWeeks");
-  },
-
-  async upsertWeek(_weekData) {
-    /*
-    const { data, error } = await supabase.from("weeks").upsert(weekData).select().single();
-    if (error) throw error;
-    return data;
-    */
-    return notConfigured("upsertWeek");
-  },
-
-  async deleteWeek(_weekId) {
-    /*
-    const { error } = await supabase.from("weeks").delete().eq("id", weekId);
-    if (error) throw error;
-    return true;
-    */
-    return notConfigured("deleteWeek");
-  },
-
-  async getBosses(_weekId = null) {
-    /*
-    let q = supabase.from("bosses").select("*").order("order", { ascending: true });
-    if (weekId) q = q.eq("week_id", weekId);
-    const { data, error } = await q;
-    if (error) throw error;
-    return data;
-    */
-    return notConfigured("getBosses");
-  },
-
-  async upsertBoss(_bossData) {
-    /*
-    const { data, error } = await supabase.from("bosses").upsert(bossData).select().single();
-    if (error) throw error;
-    return data;
-    */
-    return notConfigured("upsertBoss");
-  },
-
-  // ---------------- DECKS & BOSS_DECKS ----------------
-  async listDecks() {
-    /*
-    const { data, error } = await supabase.from("decks").select("*").order("name");
-    if (error) throw error;
-    return data;
-    */
-    return notConfigured("listDecks");
-  },
-
-  async upsertDeck(_deckData) {
-    /*
-    // A validação de 3+3+3 e anti-variante duplicada também pode ser reforçada por trigger SQL
-    const { data, error } = await supabase.from("decks").upsert(deckData).select().single();
-    if (error) throw error;
-    return data;
-    */
-    return notConfigured("upsertDeck");
-  },
-
-  async deleteDeck(_deckId) {
-    /*
-    const { error } = await supabase.from("decks").delete().eq("id", deckId);
-    if (error) throw error;
-    return true;
-    */
-    return notConfigured("deleteDeck");
-  },
-
-  async getBossDecks(_bossId = null) {
-    /*
-    let q = supabase.from("boss_decks").select("*").order("priority", { ascending: true });
-    if (bossId) q = q.eq("boss_id", bossId);
-    const { data, error } = await q;
-    if (error) throw error;
-    return data;
-    */
-    return notConfigured("getBossDecks");
-  },
-
-  async setBossDecks(_bossId, _orderedDeckIds) {
-    /*
-    await supabase.from("boss_decks").delete().eq("boss_id", bossId);
-    const rows = orderedDeckIds.map((deck_id, idx) => ({
-      boss_id: bossId,
-      deck_id,
-      priority: idx + 1,
-    }));
-    if (rows.length) {
-      const { error } = await supabase.from("boss_decks").insert(rows);
-      if (error) throw error;
+    const token = getAdminToken();
+    if (token) {
+      await sbRpc("admin_logout", { p_token: token }).catch(() => {});
     }
-    return this.getBossDecks(bossId);
-    */
-    return notConfigured("setBossDecks");
+    setAdminToken(null);
+    getStorage()?.removeItem(SESSION_PLAYER_KEY);
+    return true;
   },
 
-  // ---------------- SCORE ENTRIES (EM K) ----------------
-  async getScoreEntries(_filters = {}) {
-    /*
-    let q = supabase.from("score_entries").select("*").order("created_at", { ascending: false });
-    if (filters.playerId) q = q.eq("player_id", filters.playerId);
-    if (filters.bossId) q = q.eq("boss_id", filters.bossId);
-    if (filters.status) q = q.eq("status", filters.status);
-    const { data, error } = await q;
-    if (error) throw error;
-    return data;
-    */
-    return notConfigured("getScoreEntries");
+  async verifyAdminPassword(password) {
+    const res = await sbRpc("admin_login", { input_password: String(password || "") });
+    if (res && res.ok && res.token) {
+      setAdminToken(res.token);
+      return true;
+    }
+    return false;
   },
 
-  async upsertScore(_payload) {
-    /*
-    const { data, error } = await supabase
-      .from("score_entries")
-      .insert({ ...payload, status: "pending" })
-      .select()
-      .single();
-    if (error) throw error;
-    return data;
-    */
-    return notConfigured("upsertScore");
+  async updateAdminPassword(newPassword) {
+    const token = requireAdminToken();
+    await sbRpc("admin_set_password", {
+      p_token: token,
+      new_password: String(newPassword || "").trim(),
+    });
+    return true;
   },
 
-  async reviewScore(_entryId, _review) {
-    /*
-    const { data, error } = await supabase
-      .from("score_entries")
-      .update({
-        status: review.status,
-        points_k: review.points_k,
-        note: review.note,
-        reviewed_by: review.reviewed_by,
-      })
-      .eq("id", entryId)
-      .select()
-      .single();
-    if (error) throw error;
-    return data;
-    */
-    return notConfigured("reviewScore");
+  // ---------------- CONFIGURAÇÕES DO CLUBE ----------------
+  async getClubSettings() {
+    const rows = await sbGet("club_settings", "id=eq.1&select=*");
+    return normalizeSettings(rows[0]);
   },
 
-  // ---------------- DECK VOTES ----------------
-  async getDeckVotes(_filters = {}) {
-    /*
-    let q = supabase.from("deck_votes").select("*");
-    if (filters.bossId) q = q.eq("boss_id", filters.bossId);
-    if (filters.playerId) q = q.eq("player_id", filters.playerId);
-    const { data, error } = await q;
-    if (error) throw error;
-    return data;
-    */
-    return notConfigured("getDeckVotes");
+  async updateClubSettings(patch) {
+    const token = requireAdminToken();
+    const current = await this.getClubSettings();
+    const merged = { ...current, ...patch };
+    const updated = await sbRpc("admin_update_club_settings", {
+      p_token: token,
+      p_member_limit: normalizeNumber(merged.member_limit, 50),
+      p_attempts_per_boss: normalizeNumber(merged.attempts_per_boss, 3),
+      p_goal_1_k: normalizeNumber(merged.goal_1_k, 100),
+      p_goal_2_k: normalizeNumber(merged.goal_2_k, 180),
+      p_goal_3_k: normalizeNumber(merged.goal_3_k, 250),
+      p_ranking_rule_note: String(merged.ranking_rule_note || ""),
+    });
+    return normalizeSettings(updated);
   },
 
-  async castVote(_payload) {
-    /*
-    const { data, error } = await supabase
-      .from("deck_votes")
-      .upsert(payload, { onConflict: "player_id,boss_id" })
-      .select()
-      .single();
-    if (error) throw error;
-    return data;
-    */
-    return notConfigured("castVote");
+  // ---------------- CATÁLOGO DE CARTAS ----------------
+  async getCardCatalog() {
+    return sbGet("card_catalog", "select=*&order=cost.asc,name_pt.asc");
   },
 
+  async upsertCard(cardData) {
+    const token = requireAdminToken();
+    return sbRpc("admin_upsert_card", {
+      p_token: token,
+      p_id: cardData.id || null,
+      p_name: cardData.name || cardData.name_pt || "",
+      p_name_pt: cardData.name_pt || "",
+      p_cost: Number(cardData.cost),
+      p_rarity: cardData.rarity || "E",
+      p_tags: Array.isArray(cardData.tags) && cardData.tags.length ? cardData.tags : ["dano"],
+      p_ability_text: cardData.ability_text || "",
+      p_base_card_id: cardData.base_card_id || null,
+      p_variant: cardData.variant || null,
+      p_image_url: cardData.image_url || null,
+    });
+  },
+
+  async deleteCard(cardId) {
+    const token = requireAdminToken();
+    return sbRpc("admin_delete_card", { p_token: token, p_id: cardId });
+  },
+
+  // ---------------- CAPITÃES ----------------
+  async getCaptains() {
+    return sbGet("captains", "select=*&order=name_pt.asc");
+  },
+
+  async upsertCaptain(captainData) {
+    const token = requireAdminToken();
+    return sbRpc("admin_upsert_captain", {
+      p_token: token,
+      p_id: captainData.id || null,
+      p_name: captainData.name || captainData.name_pt || "",
+      p_name_pt: captainData.name_pt || "",
+      p_rarity: captainData.rarity || "L",
+      p_ability_text: captainData.ability_text || "",
+      p_image_url: captainData.image_url || null,
+    });
+  },
+
+  async deleteCaptain(captainId) {
+    const token = requireAdminToken();
+    return sbRpc("admin_delete_captain", { p_token: token, p_id: captainId });
+  },
+
+  // ---------------- JOGADORES ----------------
+  async getPlayers() {
+    return sbGet("players", "select=*&order=nickname.asc");
+  },
+
+  async getPlayerById(id) {
+    const rows = await sbGet("players", `id=eq.${encodeURIComponent(id)}&select=*`);
+    return rows[0] || null;
+  },
+
+  async getPlayerCards(playerId = null) {
+    const q = playerId
+      ? `player_id=eq.${encodeURIComponent(playerId)}&select=*`
+      : "select=*";
+    return sbGet("player_cards", q);
+  },
+
+  async upsertPlayer(playerData) {
+    const token = requireAdminToken();
+    return sbRpc("admin_upsert_player", {
+      p_token: token,
+      p_id: playerData.id || null,
+      p_nickname: playerData.nickname || "",
+      p_role: playerData.role || "membro",
+      p_trophies: normalizeNumber(playerData.trophies, 0),
+      p_account_power_pct: normalizeNumber(playerData.account_power_pct, 200),
+      p_active: playerData.active !== false,
+    });
+  },
+
+  async togglePlayerActive(playerId, active) {
+    const token = requireAdminToken();
+    return sbRpc("admin_toggle_player_active", {
+      p_token: token,
+      p_id: playerId,
+      p_active: Boolean(active),
+    });
+  },
+
+  // ---------------- SEMANAS & CHEFES ----------------
+  async getWeeks() {
+    const rows = await sbGet("weeks", "select=*&order=start_at.desc");
+    return rows.map((w) => ({ ...w, min_points_k: normalizeNumber(w.min_points_k, 100) }));
+  },
+
+  async upsertWeek(weekData) {
+    const token = requireAdminToken();
+    return sbRpc("admin_upsert_week", {
+      p_token: token,
+      p_id: weekData.id || null,
+      p_label: weekData.label || "",
+      p_start_at: weekData.start_at,
+      p_end_at: weekData.end_at,
+      p_status: weekData.status || "upcoming",
+      p_min_points_k: normalizeNumber(weekData.min_points_k, 100),
+    });
+  },
+
+  async deleteWeek(weekId) {
+    const token = requireAdminToken();
+    return sbRpc("admin_delete_week", { p_token: token, p_id: weekId });
+  },
+
+  async getBosses(weekId = null) {
+    const q = weekId
+      ? `week_id=eq.${encodeURIComponent(weekId)}&select=*&order=order.asc`
+      : "select=*&order=order.asc";
+    return sbGet("bosses", q);
+  },
+
+  async upsertBoss(bossData) {
+    const token = requireAdminToken();
+    return sbRpc("admin_upsert_boss", {
+      p_token: token,
+      p_id: bossData.id,
+      p_modifier_name: bossData.modifier_name || "",
+      p_modifier_text: bossData.modifier_text || "",
+      p_how_to_win: bossData.how_to_win || "",
+    });
+  },
+
+  // ---------------- DECKS & VÍNCULOS ----------------
+  async listDecks() {
+    return sbGet("decks", "select=*&order=created_at.desc");
+  },
+
+  async upsertDeck(deckData) {
+    const token = requireAdminToken();
+    const catalog = await this.getCardCatalog();
+    const check = validateDeckCards(
+      deckData.cards_cost3,
+      deckData.cards_cost5,
+      deckData.cards_cost8,
+      catalog
+    );
+    if (!check.valid) throw new Error(check.error);
+
+    return sbRpc("admin_upsert_deck", {
+      p_token: token,
+      p_id: deckData.id || null,
+      p_name: deckData.name || "",
+      p_tier: deckData.tier || "intermediario",
+      p_cards_cost3: deckData.cards_cost3,
+      p_cards_cost5: deckData.cards_cost5,
+      p_cards_cost8: deckData.cards_cost8,
+      p_strategy: deckData.strategy || "",
+      p_how_to_play: deckData.how_to_play || "",
+      p_difficulty: deckData.difficulty || "medio",
+      p_source_note: deckData.source_note || "",
+      p_author: deckData.author || "",
+    });
+  },
+
+  async deleteDeck(deckId) {
+    const token = requireAdminToken();
+    return sbRpc("admin_delete_deck", { p_token: token, p_id: deckId });
+  },
+
+  async getBossDecks(bossId = null) {
+    const q = bossId
+      ? `boss_id=eq.${encodeURIComponent(bossId)}&select=*&order=priority.asc`
+      : "select=*&order=priority.asc";
+    return sbGet("boss_decks", q);
+  },
+
+  async setBossDecks(bossId, orderedDeckIds) {
+    const token = requireAdminToken();
+    return sbRpc("admin_set_boss_decks", {
+      p_token: token,
+      p_boss_id: bossId,
+      p_deck_ids: orderedDeckIds || [],
+    });
+  },
+
+  // ---------------- PONTUAÇÕES (EM K) ----------------
+  async getScoreEntries(filters = {}) {
+    const parts = ["select=*", "order=created_at.desc"];
+    if (filters.playerId) parts.push(`player_id=eq.${encodeURIComponent(filters.playerId)}`);
+    if (filters.bossId) parts.push(`boss_id=eq.${encodeURIComponent(filters.bossId)}`);
+    if (filters.status) parts.push(`status=eq.${encodeURIComponent(filters.status)}`);
+    const rows = await sbGet("score_entries", parts.join("&"));
+    return rows.map(normalizeScore);
+  },
+
+  /**
+   * Se `id` for informado, edita o lançamento existente sem duplicar;
+   * caso contrário cria um novo envio mantendo o histórico semanal.
+   */
+  async upsertScore({
+    id = null,
+    player_id,
+    boss_id,
+    points_k,
+    deck_id = null,
+    hp_lost_note = "",
+    note = "",
+    screenshot_url = null,
+  }) {
+    const parsedK = parsePointsK(points_k);
+    if (parsedK === null) {
+      throw new Error('Pontuação inválida. Digite em K (ex.: "62" ou "62000").');
+    }
+
+    const row = await sbRpc("player_upsert_score", {
+      p_entry_id: id || null,
+      p_player_id: player_id,
+      p_boss_id: boss_id,
+      p_points_k: parsedK,
+      p_deck_id: deck_id || null,
+      p_hp_lost_note: hp_lost_note || "",
+      p_note: note || "",
+      p_screenshot_url: screenshot_url || null,
+    });
+    return normalizeScore(row);
+  },
+
+  async reviewScore(entryId, { status, points_k, reviewed_by, note }) {
+    const token = requireAdminToken();
+    const parsedK =
+      points_k !== undefined && points_k !== null && points_k !== ""
+        ? parsePointsK(points_k)
+        : null;
+    if (points_k !== undefined && points_k !== null && points_k !== "" && parsedK === null) {
+      throw new Error("Pontuação revisada inválida.");
+    }
+    const row = await sbRpc("admin_review_score", {
+      p_token: token,
+      p_entry_id: entryId,
+      p_status: status,
+      p_points_k: parsedK,
+      p_reviewed_by: reviewed_by || null,
+      p_note: note !== undefined ? note : null,
+    });
+    return normalizeScore(row);
+  },
+
+  // ---------------- VOTOS DE DECK ----------------
+  async getDeckVotes(filters = {}) {
+    const parts = ["select=*"];
+    if (filters.bossId) parts.push(`boss_id=eq.${encodeURIComponent(filters.bossId)}`);
+    if (filters.playerId) parts.push(`player_id=eq.${encodeURIComponent(filters.playerId)}`);
+    return sbGet("deck_votes", parts.join("&"));
+  },
+
+  async castVote({ player_id, boss_id, deck_id }) {
+    return sbRpc("player_cast_vote", {
+      p_player_id: player_id,
+      p_boss_id: boss_id,
+      p_deck_id: deck_id,
+    });
+  },
+
+  // ---------------- BACKUP JSON ----------------
   async exportAllData() {
-    return notConfigured("exportAllData");
+    const [
+      club_settings,
+      card_catalog,
+      captains,
+      players,
+      weeks,
+      bosses,
+      decks,
+      boss_decks,
+      score_entries,
+      deck_votes,
+    ] = await Promise.all([
+      this.getClubSettings(),
+      this.getCardCatalog(),
+      this.getCaptains(),
+      this.getPlayers(),
+      this.getWeeks(),
+      this.getBosses(),
+      this.listDecks(),
+      this.getBossDecks(),
+      this.getScoreEntries(),
+      this.getDeckVotes(),
+    ]);
+    return {
+      exported_at: new Date().toISOString(),
+      source: "supabase",
+      club_settings,
+      card_catalog,
+      captains,
+      players,
+      weeks,
+      bosses,
+      decks,
+      boss_decks,
+      score_entries,
+      deck_votes,
+    };
   },
+
   async importAllData(_payload) {
-    return notConfigured("importAllData");
+    throw new Error(
+      "Importação em massa no Supabase deve ser executada via SQL Editor para manter integridade referencial."
+    );
   },
+
   async resetDemoData() {
-    return notConfigured("resetDemoData");
+    throw new Error(
+      "O painel está conectado ao banco real Supabase. Para zerar dados, use o SQL Editor do Supabase."
+    );
   },
 };

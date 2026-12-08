@@ -5,7 +5,6 @@
  */
 
 import { repository } from "../data/repository.js";
-import { EXTREME_CHALLENGE_MULTIPLIERS } from "../data/cardsCatalog.js";
 import {
   bossMeta,
   difficultyBadgeClass,
@@ -326,18 +325,6 @@ export async function renderRacePage(container, { currentUser, params, refreshAp
             `
             }
           </div>
-
-          <details class="card" style="padding:0.85rem 1.1rem;">
-            <summary style="cursor:pointer; font-weight:700; font-size:0.86rem; color:var(--text-secondary);">
-              Multiplicadores do Desafio Extremo (Dificuldades 1 a 12)
-            </summary>
-            <div style="display:flex; flex-wrap:wrap; gap:0.38rem; margin-top:0.7rem;">
-              ${EXTREME_CHALLENGE_MULTIPLIERS.map(
-                (mult, i) =>
-                  `<span class="badge badge-neutral mono">Nív. ${i + 1}: ${mult}%</span>`
-              ).join("")}
-            </div>
-          </details>
         `
             : ""
         }

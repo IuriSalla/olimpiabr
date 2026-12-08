@@ -145,7 +145,3 @@ export const BOSS_DEFINITIONS = {
     emblem: "🪲",
   },
 };
-
-export const EXTREME_CHALLENGE_MULTIPLIERS = [
-  100, 130, 170, 220, 280, 370, 480, 630, 820, 1000, 1380, 1800,
-];

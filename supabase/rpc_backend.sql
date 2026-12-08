@@ -1,0 +1,726 @@
+-- ============================================================================
+-- Olímpia BR — RPCs Seguros do Backend Supabase (Admin com sessão por token + Jogadores)
+-- ============================================================================
+-- Permite que o site 100% estático (GitHub Pages) salve todas as alterações
+-- diretamente no PostgreSQL do Supabase usando apenas a Publishable Key,
+-- mantendo as tabelas protegidas por RLS (nenhuma escrita direta anônima).
+
+create extension if not exists "pgcrypto";
+
+-- 1. Sessões administrativas com expiração (sem leitura pública via RLS)
+create table if not exists public.admin_sessions (
+  token text primary key,
+  created_at timestamptz not null default now(),
+  expires_at timestamptz not null default (now() + interval '24 hours')
+);
+
+alter table public.admin_sessions enable row level security;
+
+-- Helper: valida token administrativo ativo
+create or replace function public.assert_admin_token(p_token text)
+returns void
+language plpgsql
+security definer
+set search_path = public, extensions
+as $$
+begin
+  delete from public.admin_sessions where expires_at <= now();
+
+  if p_token is null or not exists (
+    select 1 from public.admin_sessions
+    where token = p_token and expires_at > now()
+  ) then
+    raise exception 'Sessão administrativa inválida ou expirada. Faça login novamente como Admin.';
+  end if;
+end;
+$$;
+
+-- 2. Autenticação Admin (gera token criptográfico válido por 24h)
+create or replace function public.admin_login(input_password text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, extensions
+as $$
+declare
+  v_ok boolean;
+  v_token text;
+begin
+  delete from public.admin_sessions where expires_at <= now();
+
+  select exists (
+    select 1
+    from public.admin_credentials
+    where id = 1
+      and password_hash = crypt(coalesce(input_password, ''), password_hash)
+  ) into v_ok;
+
+  if not v_ok then
+    return jsonb_build_object('ok', false);
+  end if;
+
+  v_token := encode(gen_random_bytes(32), 'hex');
+  insert into public.admin_sessions (token, expires_at)
+  values (v_token, now() + interval '24 hours');
+
+  return jsonb_build_object('ok', true, 'token', v_token);
+end;
+$$;
+
+create or replace function public.admin_logout(p_token text)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  delete from public.admin_sessions where token = p_token;
+end;
+$$;
+
+create or replace function public.admin_check_session(p_token text)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select exists (
+    select 1 from public.admin_sessions
+    where token = p_token and expires_at > now()
+  );
+$$;
+
+create or replace function public.admin_set_password(p_token text, new_password text)
+returns void
+language plpgsql
+security definer
+set search_path = public, extensions
+as $$
+begin
+  perform public.assert_admin_token(p_token);
+  if length(trim(coalesce(new_password, ''))) < 4 then
+    raise exception 'A senha precisa ter pelo menos 4 caracteres.';
+  end if;
+
+  insert into public.admin_credentials (id, password_hash, updated_at)
+  values (1, crypt(trim(new_password), gen_salt('bf')), now())
+  on conflict (id) do update
+    set password_hash = excluded.password_hash,
+        updated_at = now();
+end;
+$$;
+
+-- 3. Configurações do Clube (3 Metas Gerais + regras)
+create or replace function public.admin_update_club_settings(
+  p_token text,
+  p_member_limit int,
+  p_attempts_per_boss int,
+  p_goal_1_k numeric,
+  p_goal_2_k numeric,
+  p_goal_3_k numeric,
+  p_ranking_rule_note text
+)
+returns public.club_settings
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_row public.club_settings;
+begin
+  perform public.assert_admin_token(p_token);
+  if p_goal_1_k <= 0 or not (p_goal_1_k < p_goal_2_k and p_goal_2_k < p_goal_3_k) then
+    raise exception 'As metas gerais devem ser crescentes (Meta 1 < Meta 2 < Meta 3).';
+  end if;
+
+  update public.club_settings
+  set member_limit = greatest(1, coalesce(p_member_limit, 50)),
+      attempts_per_boss = greatest(1, coalesce(p_attempts_per_boss, 3)),
+      goal_1_k = p_goal_1_k,
+      goal_2_k = p_goal_2_k,
+      goal_3_k = p_goal_3_k,
+      ranking_rule_note = coalesce(p_ranking_rule_note, '')
+  where id = 1
+  returning * into v_row;
+
+  return v_row;
+end;
+$$;
+
+-- 4. Catálogo de Cartas (CRUD Admin — suporta Base64 e ./img/...)
+create or replace function public.admin_upsert_card(
+  p_token text,
+  p_id text,
+  p_name text,
+  p_name_pt text,
+  p_cost int,
+  p_rarity text,
+  p_tags text[],
+  p_ability_text text,
+  p_base_card_id text,
+  p_variant text,
+  p_image_url text
+)
+returns public.card_catalog
+language plpgsql
+security definer
+set search_path = public, extensions
+as $$
+declare
+  v_id text;
+  v_row public.card_catalog;
+begin
+  perform public.assert_admin_token(p_token);
+
+  if length(trim(coalesce(p_name_pt, ''))) = 0 then
+    raise exception 'O nome da carta é obrigatório.';
+  end if;
+  if p_cost not in (3, 5, 8) then
+    raise exception 'O custo da carta deve ser 3, 5 ou 8.';
+  end if;
+
+  v_id := coalesce(nullif(trim(p_id), ''), 'c' || p_cost || '_' || substr(encode(gen_random_bytes(6), 'hex'), 1, 10));
+
+  insert into public.card_catalog (
+    id, name, name_pt, cost, rarity, tags, ability_text, base_card_id, variant, image_url
+  )
+  values (
+    v_id,
+    coalesce(nullif(trim(p_name), ''), trim(p_name_pt)),
+    trim(p_name_pt),
+    p_cost,
+    case when p_rarity in ('R', 'E', 'L') then p_rarity else 'E' end,
+    coalesce(p_tags, array['dano']::text[]),
+    coalesce(trim(p_ability_text), ''),
+    case when p_variant in ('I', 'II', 'III') then nullif(trim(p_base_card_id), '') else null end,
+    case when p_variant in ('I', 'II', 'III') then p_variant else null end,
+    nullif(trim(coalesce(p_image_url, '')), '')
+  )
+  on conflict (id) do update set
+    name = excluded.name,
+    name_pt = excluded.name_pt,
+    cost = excluded.cost,
+    rarity = excluded.rarity,
+    tags = excluded.tags,
+    ability_text = excluded.ability_text,
+    base_card_id = excluded.base_card_id,
+    variant = excluded.variant,
+    image_url = excluded.image_url
+  returning * into v_row;
+
+  return v_row;
+end;
+$$;
+
+create or replace function public.admin_delete_card(p_token text, p_id text)
+returns boolean
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  perform public.assert_admin_token(p_token);
+
+  if exists (
+    select 1 from public.decks
+    where p_id = any(cards_cost3) or p_id = any(cards_cost5) or p_id = any(cards_cost8)
+  ) then
+    raise exception 'Esta carta está em uso em um ou mais decks. Edite os decks antes de removê-la.';
+  end if;
+
+  delete from public.card_catalog where id = p_id;
+  return true;
+end;
+$$;
+
+-- 5. Catálogo de Capitães (CRUD Admin)
+create or replace function public.admin_upsert_captain(
+  p_token text,
+  p_id text,
+  p_name text,
+  p_name_pt text,
+  p_rarity text,
+  p_ability_text text,
+  p_image_url text
+)
+returns public.captains
+language plpgsql
+security definer
+set search_path = public, extensions
+as $$
+declare
+  v_id text;
+  v_row public.captains;
+begin
+  perform public.assert_admin_token(p_token);
+  if length(trim(coalesce(p_name_pt, ''))) = 0 then
+    raise exception 'O nome do capitão é obrigatório.';
+  end if;
+
+  v_id := coalesce(nullif(trim(p_id), ''), 'cap_' || substr(encode(gen_random_bytes(6), 'hex'), 1, 10));
+
+  insert into public.captains (id, name, name_pt, rarity, ability_text, image_url)
+  values (
+    v_id,
+    coalesce(nullif(trim(p_name), ''), trim(p_name_pt)),
+    trim(p_name_pt),
+    case when p_rarity in ('R', 'E', 'L') then p_rarity else 'L' end,
+    coalesce(trim(p_ability_text), ''),
+    nullif(trim(coalesce(p_image_url, '')), '')
+  )
+  on conflict (id) do update set
+    name = excluded.name,
+    name_pt = excluded.name_pt,
+    rarity = excluded.rarity,
+    ability_text = excluded.ability_text,
+    image_url = excluded.image_url
+  returning * into v_row;
+
+  return v_row;
+end;
+$$;
+
+create or replace function public.admin_delete_captain(p_token text, p_id text)
+returns boolean
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  perform public.assert_admin_token(p_token);
+  delete from public.captains where id = p_id;
+  return true;
+end;
+$$;
+
+-- 6. Jogadores (CRUD Admin)
+create or replace function public.admin_upsert_player(
+  p_token text,
+  p_id uuid,
+  p_nickname text,
+  p_role text,
+  p_trophies int,
+  p_account_power_pct int,
+  p_active boolean
+)
+returns public.players
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_row public.players;
+begin
+  perform public.assert_admin_token(p_token);
+  if length(trim(coalesce(p_nickname, ''))) = 0 then
+    raise exception 'O apelido do jogador é obrigatório.';
+  end if;
+
+  if p_id is not null then
+    update public.players
+    set nickname = trim(p_nickname),
+        role = case when p_role in ('lider', 'co_lider', 'membro') then p_role else role end,
+        trophies = greatest(0, coalesce(p_trophies, trophies)),
+        account_power_pct = greatest(100, coalesce(p_account_power_pct, account_power_pct)),
+        active = coalesce(p_active, active)
+    where id = p_id
+    returning * into v_row;
+  else
+    insert into public.players (nickname, role, trophies, account_power_pct, active)
+    values (
+      trim(p_nickname),
+      case when p_role in ('lider', 'co_lider', 'membro') then p_role else 'membro' end,
+      greatest(0, coalesce(p_trophies, 0)),
+      greatest(100, coalesce(p_account_power_pct, 200)),
+      coalesce(p_active, true)
+    )
+    returning * into v_row;
+  end if;
+
+  return v_row;
+end;
+$$;
+
+create or replace function public.admin_toggle_player_active(
+  p_token text,
+  p_id uuid,
+  p_active boolean
+)
+returns public.players
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_row public.players;
+begin
+  perform public.assert_admin_token(p_token);
+  update public.players set active = p_active where id = p_id returning * into v_row;
+  return v_row;
+end;
+$$;
+
+-- 7. Semanas & Chefes (CRUD Admin)
+create or replace function public.admin_upsert_week(
+  p_token text,
+  p_id uuid,
+  p_label text,
+  p_start_at timestamptz,
+  p_end_at timestamptz,
+  p_status text,
+  p_min_points_k numeric
+)
+returns public.weeks
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_row public.weeks;
+begin
+  perform public.assert_admin_token(p_token);
+  if length(trim(coalesce(p_label, ''))) = 0 then
+    raise exception 'O nome da semana é obrigatório.';
+  end if;
+
+  if p_id is not null then
+    update public.weeks
+    set label = trim(p_label),
+        start_at = p_start_at,
+        end_at = p_end_at,
+        status = case when p_status in ('upcoming', 'active', 'finished') then p_status else status end,
+        min_points_k = greatest(0, coalesce(p_min_points_k, min_points_k))
+    where id = p_id
+    returning * into v_row;
+  else
+    insert into public.weeks (label, start_at, end_at, status, min_points_k)
+    values (
+      trim(p_label),
+      p_start_at,
+      p_end_at,
+      case when p_status in ('upcoming', 'active', 'finished') then p_status else 'upcoming' end,
+      greatest(0, coalesce(p_min_points_k, 100))
+    )
+    returning * into v_row;
+
+    insert into public.bosses (week_id, boss_key, modifier_name, modifier_text, how_to_win, "order")
+    values
+      (v_row.id, 'capn_beetlejuice', 'Modificador a definir', 'Descreva a regra semanal deste chefe.', 'Quebre o escudo do chefe e proteja a vida do Capitão.', 1),
+      (v_row.id, 'queen_wasp',       'Modificador a definir', 'Descreva a regra semanal deste chefe.', 'Quebre o escudo do chefe e proteja a vida do Capitão.', 2),
+      (v_row.id, 'golden_beetle',    'Modificador a definir', 'Descreva a regra semanal deste chefe.', 'Quebre o escudo do chefe e proteja a vida do Capitão.', 3);
+  end if;
+
+  return v_row;
+end;
+$$;
+
+create or replace function public.admin_delete_week(p_token text, p_id uuid)
+returns boolean
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  perform public.assert_admin_token(p_token);
+  delete from public.weeks where id = p_id;
+  return true;
+end;
+$$;
+
+create or replace function public.admin_upsert_boss(
+  p_token text,
+  p_id uuid,
+  p_modifier_name text,
+  p_modifier_text text,
+  p_how_to_win text
+)
+returns public.bosses
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_row public.bosses;
+begin
+  perform public.assert_admin_token(p_token);
+  update public.bosses
+  set modifier_name = trim(coalesce(p_modifier_name, '')),
+      modifier_text = trim(coalesce(p_modifier_text, '')),
+      how_to_win = trim(coalesce(p_how_to_win, ''))
+  where id = p_id
+  returning * into v_row;
+  return v_row;
+end;
+$$;
+
+-- 8. Decks & Vínculos (CRUD Admin)
+create or replace function public.admin_upsert_deck(
+  p_token text,
+  p_id uuid,
+  p_name text,
+  p_tier text,
+  p_cards_cost3 text[],
+  p_cards_cost5 text[],
+  p_cards_cost8 text[],
+  p_strategy text,
+  p_how_to_play text,
+  p_difficulty text,
+  p_source_note text,
+  p_author text
+)
+returns public.decks
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_row public.decks;
+begin
+  perform public.assert_admin_token(p_token);
+  if length(trim(coalesce(p_name, ''))) = 0 then
+    raise exception 'O nome do deck é obrigatório.';
+  end if;
+
+  if p_id is not null then
+    update public.decks
+    set name = trim(p_name),
+        tier = coalesce(p_tier, 'intermediario'),
+        cards_cost3 = p_cards_cost3,
+        cards_cost5 = p_cards_cost5,
+        cards_cost8 = p_cards_cost8,
+        strategy = coalesce(trim(p_strategy), ''),
+        how_to_play = coalesce(trim(p_how_to_play), ''),
+        difficulty = coalesce(p_difficulty, 'medio'),
+        source_note = coalesce(trim(p_source_note), ''),
+        author = coalesce(trim(p_author), '')
+    where id = p_id
+    returning * into v_row;
+  else
+    insert into public.decks (
+      name, tier, cards_cost3, cards_cost5, cards_cost8,
+      strategy, how_to_play, difficulty, source_note, author
+    )
+    values (
+      trim(p_name),
+      coalesce(p_tier, 'intermediario'),
+      p_cards_cost3,
+      p_cards_cost5,
+      p_cards_cost8,
+      coalesce(trim(p_strategy), ''),
+      coalesce(trim(p_how_to_play), ''),
+      coalesce(p_difficulty, 'medio'),
+      coalesce(trim(p_source_note), ''),
+      coalesce(trim(p_author), '')
+    )
+    returning * into v_row;
+  end if;
+
+  return v_row;
+end;
+$$;
+
+create or replace function public.admin_delete_deck(p_token text, p_id uuid)
+returns boolean
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  perform public.assert_admin_token(p_token);
+  delete from public.decks where id = p_id;
+  return true;
+end;
+$$;
+
+create or replace function public.admin_set_boss_decks(
+  p_token text,
+  p_boss_id uuid,
+  p_deck_ids uuid[]
+)
+returns setof public.boss_decks
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_idx int;
+begin
+  perform public.assert_admin_token(p_token);
+  delete from public.boss_decks where boss_id = p_boss_id;
+
+  if p_deck_ids is not null and array_length(p_deck_ids, 1) > 0 then
+    for v_idx in 1..array_length(p_deck_ids, 1) loop
+      insert into public.boss_decks (boss_id, deck_id, priority)
+      values (p_boss_id, p_deck_ids[v_idx], v_idx);
+    end loop;
+  end if;
+
+  return query select * from public.boss_decks where boss_id = p_boss_id order by priority asc;
+end;
+$$;
+
+create or replace function public.admin_review_score(
+  p_token text,
+  p_entry_id uuid,
+  p_status text,
+  p_points_k numeric,
+  p_reviewed_by uuid,
+  p_note text
+)
+returns public.score_entries
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_row public.score_entries;
+begin
+  perform public.assert_admin_token(p_token);
+  if p_status not in ('approved', 'rejected') then
+    raise exception 'Situação de revisão inválida.';
+  end if;
+
+  update public.score_entries
+  set status = p_status,
+      points_k = coalesce(p_points_k, points_k),
+      reviewed_by = p_reviewed_by,
+      note = coalesce(p_note, note)
+  where id = p_entry_id
+  returning * into v_row;
+
+  return v_row;
+end;
+$$;
+
+-- 9. Ações do Jogador (enviar N vezes, editar lançamento existente, votar em deck)
+create or replace function public.player_upsert_score(
+  p_entry_id uuid,
+  p_player_id uuid,
+  p_boss_id uuid,
+  p_points_k numeric,
+  p_deck_id uuid,
+  p_hp_lost_note text,
+  p_note text,
+  p_screenshot_url text
+)
+returns public.score_entries
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_row public.score_entries;
+begin
+  if not exists (
+    select 1 from public.players
+    where id = p_player_id and active = true and role = 'membro'
+  ) then
+    raise exception 'Perfil de jogador inválido ou inativo.';
+  end if;
+  if p_points_k is null or p_points_k < 0 then
+    raise exception 'Pontuação inválida.';
+  end if;
+
+  -- Edição de um lançamento existente (corrige sem duplicar)
+  if p_entry_id is not null then
+    update public.score_entries
+    set boss_id = p_boss_id,
+        points_k = p_points_k,
+        deck_id = p_deck_id,
+        hp_lost_note = coalesce(trim(p_hp_lost_note), ''),
+        note = coalesce(trim(p_note), ''),
+        screenshot_url = nullif(trim(coalesce(p_screenshot_url, '')), ''),
+        status = 'pending',
+        reviewed_by = null,
+        created_at = now()
+    where id = p_entry_id and player_id = p_player_id
+    returning * into v_row;
+
+    if v_row.id is null then
+      raise exception 'Lançamento não encontrado para este jogador.';
+    end if;
+    return v_row;
+  end if;
+
+  -- Novo envio (mantém histórico semanal; só a última aprovada conta no placar)
+  insert into public.score_entries (
+    player_id, boss_id, points_k, deck_id, hp_lost_note, note, screenshot_url, status
+  )
+  values (
+    p_player_id,
+    p_boss_id,
+    p_points_k,
+    p_deck_id,
+    coalesce(trim(p_hp_lost_note), ''),
+    coalesce(trim(p_note), ''),
+    nullif(trim(coalesce(p_screenshot_url, '')), ''),
+    'pending'
+  )
+  returning * into v_row;
+
+  return v_row;
+end;
+$$;
+
+create or replace function public.player_cast_vote(
+  p_player_id uuid,
+  p_boss_id uuid,
+  p_deck_id uuid
+)
+returns public.deck_votes
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_row public.deck_votes;
+begin
+  if not exists (
+    select 1 from public.players
+    where id = p_player_id and active = true and role = 'membro'
+  ) then
+    raise exception 'Perfil de jogador inválido ou inativo.';
+  end if;
+
+  if not exists (
+    select 1
+    from public.bosses b
+    join public.weeks w on w.id = b.week_id
+    where b.id = p_boss_id and w.status = 'active'
+  ) then
+    raise exception 'A votação só está aberta enquanto a semana estiver ativa.';
+  end if;
+
+  insert into public.deck_votes (player_id, boss_id, deck_id, created_at)
+  values (p_player_id, p_boss_id, p_deck_id, now())
+  on conflict (player_id, boss_id) do update
+    set deck_id = excluded.deck_id,
+        created_at = now()
+  returning * into v_row;
+
+  return v_row;
+end;
+$$;
+
+-- Permissões de execução para clientes com Publishable Key (anon / authenticated)
+grant execute on function public.admin_login(text) to anon, authenticated;
+grant execute on function public.admin_logout(text) to anon, authenticated;
+grant execute on function public.admin_check_session(text) to anon, authenticated;
+grant execute on function public.admin_set_password(text, text) to anon, authenticated;
+grant execute on function public.admin_update_club_settings(text, int, int, numeric, numeric, numeric, text) to anon, authenticated;
+grant execute on function public.admin_upsert_card(text, text, text, text, int, text, text[], text, text, text, text) to anon, authenticated;
+grant execute on function public.admin_delete_card(text, text) to anon, authenticated;
+grant execute on function public.admin_upsert_captain(text, text, text, text, text, text, text) to anon, authenticated;
+grant execute on function public.admin_delete_captain(text, text) to anon, authenticated;
+grant execute on function public.admin_upsert_player(text, uuid, text, text, int, int, boolean) to anon, authenticated;
+grant execute on function public.admin_toggle_player_active(text, uuid, boolean) to anon, authenticated;
+grant execute on function public.admin_upsert_week(text, uuid, text, timestamptz, timestamptz, text, numeric) to anon, authenticated;
+grant execute on function public.admin_delete_week(text, uuid) to anon, authenticated;
+grant execute on function public.admin_upsert_boss(text, uuid, text, text, text) to anon, authenticated;
+grant execute on function public.admin_upsert_deck(text, uuid, text, text, text[], text[], text[], text, text, text, text, text) to anon, authenticated;
+grant execute on function public.admin_delete_deck(text, uuid) to anon, authenticated;
+grant execute on function public.admin_set_boss_decks(text, uuid, uuid[]) to anon, authenticated;
+grant execute on function public.admin_review_score(text, uuid, text, numeric, uuid, text) to anon, authenticated;
+grant execute on function public.player_upsert_score(uuid, uuid, uuid, numeric, uuid, text, text, text) to anon, authenticated;
+grant execute on function public.player_cast_vote(uuid, uuid, uuid) to anon, authenticated;
