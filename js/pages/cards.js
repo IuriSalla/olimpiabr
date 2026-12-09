@@ -15,6 +15,7 @@ import {
   sanitizeImageSrc,
 } from "../utils/sanitize.js";
 import { openModal, closeModal } from "../components/modal.js";
+import { openDeckBuilderModal } from "../components/deckBuilderModal.js";
 import { showToast } from "../components/toast.js";
 import { icon } from "../components/icons.js";
 
@@ -589,7 +590,11 @@ export async function renderCardsPage(container, { currentUser, refreshApp }) {
                 }
             </button>
           `
-              : ""
+              : `
+            <button type="button" class="btn btn-primary btn-sm" id="btn-catalog-suggest-deck">
+              ${icon("plus", 14)} Sugerir Deck
+            </button>
+          `
           }
         </div>
       </div>
@@ -689,6 +694,31 @@ export async function renderCardsPage(container, { currentUser, refreshApp }) {
   container.querySelector("#btn-add-catalog-item")?.addEventListener("click", () => {
     if (activeCatalogTab === "captains") openCaptainModal();
     else openCardModal();
+  });
+
+  container.querySelector("#btn-catalog-suggest-deck")?.addEventListener("click", async () => {
+    const ctx = await repository.getDashboardContext();
+    const weekBosses = ctx.currentWeekBosses || [];
+    if (weekBosses.length === 0) {
+      showToast("Nenhuma semana ativa cadastrada ainda para receber sugestões.", "warning");
+      return;
+    }
+    openDeckBuilderModal({
+      mode: "suggestion",
+      cardCatalog: catalog,
+      weekBosses,
+      defaultBossId: weekBosses[0].id,
+      defaultAuthor: currentUser?.nickname || "",
+      onSubmit: async (payload) => {
+        await repository.submitDeckSuggestion(payload);
+        showToast(
+          "Sugestão de deck enviada! Após aprovação do Admin, aparecerá nos decks do chefe.",
+          "success",
+          4500
+        );
+        await refreshApp();
+      },
+    });
   });
 
   container.querySelector("#cards-search")?.addEventListener("input", (e) => {

@@ -16,7 +16,7 @@ create table if not exists public.admin_credentials (
 
 alter table public.admin_credentials enable row level security;
 
--- 1. Configurações do Clube (3 Metas Gerais + regras ajustáveis pela liderança)
+-- 1. Configurações do Clube (3 Metas Gerais + Feature Flags ajustáveis pela liderança)
 create table if not exists public.club_settings (
   id integer primary key default 1 check (id = 1),
   club_name text not null default 'Olímpia BR',
@@ -25,23 +25,35 @@ create table if not exists public.club_settings (
   goal_1_k numeric(8,1) not null default 100 check (goal_1_k > 0),
   goal_2_k numeric(8,1) not null default 180 check (goal_2_k > goal_1_k),
   goal_3_k numeric(8,1) not null default 250 check (goal_3_k > goal_2_k),
-  ranking_rule_note text not null default 'Soma da melhor pontuação aprovada de cada membro nos 3 chefes da semana.'
+  ranking_rule_note text not null default 'Soma da melhor pontuação aprovada de cada membro nos 3 chefes da semana.',
+  enable_player_auth boolean not null default false,
+  enable_ranking boolean not null default false,
+  enable_scores boolean not null default false
 );
 
 insert into public.club_settings (id) values (1) on conflict (id) do nothing;
 
--- 2. Jogadores (com e-mail único para código OTP, Power % da conta e troféus)
+-- 2. Jogadores (com senha opcional no 1º acesso via player_credentials, Power % e troféus)
 create table if not exists public.players (
   id uuid primary key default gen_random_uuid(),
   auth_user_id uuid unique references auth.users(id) on delete set null,
   nickname text not null unique,
   email text unique,
+  has_password boolean not null default false,
   role text not null default 'membro' check (role in ('lider', 'co_lider', 'membro')),
   trophies integer not null default 550 check (trophies >= 0),
   account_power_pct integer not null default 200 check (account_power_pct >= 100),
   active boolean not null default true,
   created_at timestamptz not null default now()
 );
+
+-- 2b. Credenciais de senha dos jogadores (hash bcrypt protegido — sem leitura pública)
+create table if not exists public.player_credentials (
+  player_id uuid primary key references public.players(id) on delete cascade,
+  password_hash text not null,
+  updated_at timestamptz not null default now()
+);
+alter table public.player_credentials enable row level security;
 
 -- 3. Catálogo oficial de cartas (79 cartas + suporte a variantes I/II/III)
 create table if not exists public.card_catalog (
@@ -88,16 +100,32 @@ create table if not exists public.weeks (
   check (end_at > start_at)
 );
 
--- 6. 3 Chefes fixos por semana com modificador semanal e guia "como vencer"
+-- 5b. Catálogo de Chefes (reutilizável ao configurar as 3 fases de cada semana)
+create table if not exists public.boss_catalog (
+  boss_key text primary key,
+  name text not null,
+  emblem text not null default '👹',
+  default_how_to_win text not null default '',
+  created_at timestamptz not null default now()
+);
+
+insert into public.boss_catalog (boss_key, name, emblem, default_how_to_win)
+values
+  ('capn_beetlejuice', 'Capitão Besouro', '🪲', 'Quebre o escudo do chefe e proteja a vida do Capitão.'),
+  ('queen_wasp',       'Rainha Vespa',    '🐝', 'Use controle de grupo e dano em área contra o enxame.'),
+  ('golden_beetle',    'Besouro Dourado', '✨', 'Aproveite o pico de dano nas janelas de vulnerabilidade.')
+on conflict (boss_key) do nothing;
+
+-- 6. 3 Chefes por semana (Fase 1, 2 e 3) vinculados ao catálogo de chefes
 create table if not exists public.bosses (
   id uuid primary key default gen_random_uuid(),
   week_id uuid not null references public.weeks(id) on delete cascade,
-  boss_key text not null check (boss_key in ('capn_beetlejuice', 'queen_wasp', 'golden_beetle')),
+  boss_key text not null references public.boss_catalog(boss_key) on update cascade,
   modifier_name text not null,
   modifier_text text not null,
   how_to_win text not null default '',
   "order" integer not null check ("order" between 1 and 3),
-  unique (week_id, boss_key)
+  unique (week_id, "order")
 );
 
 -- 7. Decks 3–5–8 (exatamente 3 cartas de cada custo)
@@ -123,6 +151,25 @@ create table if not exists public.boss_decks (
   deck_id uuid not null references public.decks(id) on delete cascade,
   priority integer not null default 1 check (priority >= 1),
   unique (boss_id, deck_id)
+);
+
+-- 8b. Sugestões de Decks enviadas por jogadores (aguardam aprovação do Admin)
+create table if not exists public.deck_suggestions (
+  id uuid primary key default gen_random_uuid(),
+  boss_id uuid not null references public.bosses(id) on delete cascade,
+  name text not null,
+  tier text not null default 'intermediario' check (tier in ('iniciante', 'intermediario', 'avancado')),
+  difficulty text not null default 'medio' check (difficulty in ('facil', 'medio', 'dificil')),
+  cards_cost3 text[] not null check (cardinality(cards_cost3) = 3),
+  cards_cost5 text[] not null check (cardinality(cards_cost5) = 3),
+  cards_cost8 text[] not null check (cardinality(cards_cost8) = 3),
+  strategy text not null default '',
+  how_to_play text not null default '',
+  author text not null default 'Jogador',
+  source_note text not null default '',
+  status text not null default 'pending' check (status in ('pending', 'approved', 'rejected')),
+  approved_deck_id uuid references public.decks(id) on delete set null,
+  created_at timestamptz not null default now()
 );
 
 -- 9. Lançamentos de pontuação (em K) por chefe
@@ -238,9 +285,11 @@ alter table public.card_catalog enable row level security;
 alter table public.captains enable row level security;
 alter table public.player_cards enable row level security;
 alter table public.weeks enable row level security;
+alter table public.boss_catalog enable row level security;
 alter table public.bosses enable row level security;
 alter table public.decks enable row level security;
 alter table public.boss_decks enable row level security;
+alter table public.deck_suggestions enable row level security;
 alter table public.score_entries enable row level security;
 alter table public.deck_votes enable row level security;
 
@@ -251,9 +300,11 @@ create policy "Leitura card_catalog" on public.card_catalog for select using (tr
 create policy "Leitura captains" on public.captains for select using (true);
 create policy "Leitura player_cards" on public.player_cards for select using (true);
 create policy "Leitura weeks" on public.weeks for select using (true);
+create policy "Leitura boss_catalog" on public.boss_catalog for select using (true);
 create policy "Leitura bosses" on public.bosses for select using (true);
 create policy "Leitura decks" on public.decks for select using (true);
 create policy "Leitura boss_decks" on public.boss_decks for select using (true);
+create policy "Leitura deck_suggestions" on public.deck_suggestions for select using (true);
 create policy "Leitura score_entries" on public.score_entries for select using (true);
 create policy "Leitura deck_votes" on public.deck_votes for select using (true);
 

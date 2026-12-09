@@ -35,6 +35,7 @@ import {
   weekStatusLabel,
 } from "../utils/sanitize.js";
 import { openModal, closeModal } from "../components/modal.js";
+import { openDeckBuilderModal } from "../components/deckBuilderModal.js";
 import { renderDeckNineRow } from "../components/cardChip.js";
 import { showToast } from "../components/toast.js";
 import { icon } from "../components/icons.js";
@@ -63,7 +64,9 @@ export async function renderAdminPage(container, { currentUser, refreshApp }) {
   const ctx = await repository.getDashboardContext();
   const {
     clubSettings,
+    featureFlags,
     cardCatalog,
+    bossCatalog,
     players,
     memberPlayers,
     playerStats,
@@ -71,6 +74,8 @@ export async function renderAdminPage(container, { currentUser, refreshApp }) {
     bosses,
     decks,
     bossDecks,
+    deckSuggestions,
+    pendingDeckSuggestions,
     scoreEntries,
     pendingEntries,
   } = ctx;
@@ -90,9 +95,12 @@ export async function renderAdminPage(container, { currentUser, refreshApp }) {
 
   const adminUsers = players.filter((p) => isAdmin(p));
 
+  const totalApprovalsCount =
+    pendingDeckSuggestions.length + (featureFlags.enableScores ? pendingEntries.length : 0);
+
   const tabs = [
     { id: "decks", label: "Montar Decks", count: decks.length },
-    { id: "approvals", label: "Aprovações", count: pendingEntries.length },
+    { id: "approvals", label: "Aprovações", count: totalApprovalsCount },
     { id: "weeks", label: "Semanas & Chefes", count: weeks.length },
     { id: "players", label: "Jogadores", count: memberPlayers.length },
     { id: "backup", label: "Configurações", count: null },
@@ -385,360 +393,41 @@ export async function renderAdminPage(container, { currentUser, refreshApp }) {
     });
 
     // =======================================================================
-    // MODAL MONTADOR DE DECK — PADRÃO DO JOGO (GRADE 4 EM CIMA + 4 EM BAIXO)
+    // MODAL MONTADOR DE DECK (COMPONENTE REUTILIZÁVEL 4x2)
     // =======================================================================
     function openDeckModal(deck = null) {
-      const picked = {
-        3: [...(deck?.cards_cost3 || [])],
-        5: [...(deck?.cards_cost5 || [])],
-        8: [...(deck?.cards_cost8 || [])],
-      };
-      let pickerCost = 3;
-      let pickerSearch = "";
-      let pickerPage = 0;
-      const PAGE_SIZE = 8; // 4 cartas em cima + 4 cartas em baixo
+      openDeckBuilderModal({
+        mode: "admin",
+        deck,
+        cardCatalog,
+        weekBosses: ctx.currentWeekBosses,
+        defaultBossId: rememberedBossIdForDecks || "",
+        defaultAuthor: currentUser.nickname,
+        onSubmit: async (payload) => {
+          const saved = await repository.upsertDeck({
+            id: payload.id,
+            name: payload.name,
+            tier: payload.tier,
+            difficulty: payload.difficulty,
+            cards_cost3: payload.cards_cost3,
+            cards_cost5: payload.cards_cost5,
+            cards_cost8: payload.cards_cost8,
+            strategy: payload.strategy,
+            how_to_play: payload.how_to_play,
+            author: payload.author,
+            source_note: payload.source_note,
+          });
 
-      openModal({
-        title: deck ? `Editar Deck — ${deck.name}` : "Montar Novo Deck",
-        bodyHtml: `
-          <form id="deck-modal-form" class="form-grid">
-            <div class="form-grid cols-3">
-              <div class="field">
-                <label for="dk-name">Nome do deck *</label>
-                <input id="dk-name" name="name" class="input" required value="${escapeHtml(
-                  deck?.name || ""
-                )}" placeholder="Ex.: Clones Temporários" />
-              </div>
-              <div class="field">
-                <label for="dk-tier">Categoria</label>
-                <select id="dk-tier" name="tier" class="select">
-                  <option value="iniciante" ${deck?.tier === "iniciante" ? "selected" : ""}>Iniciante</option>
-                  <option value="intermediario" ${!deck || deck.tier === "intermediario" ? "selected" : ""}>Intermediário</option>
-                  <option value="avancado" ${deck?.tier === "avancado" ? "selected" : ""}>Avançado</option>
-                </select>
-              </div>
-              <div class="field">
-                <label for="dk-diff">Dificuldade</label>
-                <select id="dk-diff" name="difficulty" class="select">
-                  <option value="facil" ${deck?.difficulty === "facil" ? "selected" : ""}>Fácil</option>
-                  <option value="medio" ${!deck || deck.difficulty === "medio" ? "selected" : ""}>Médio</option>
-                  <option value="dificil" ${deck?.difficulty === "dificil" ? "selected" : ""}>Difícil</option>
-                </select>
-              </div>
-            </div>
-
-            <!-- 9 Slots selecionados (clique para remover) -->
-            <div class="field">
-              <label>Seu deck (toque em uma carta escolhida para remover)</label>
-              <div id="deck-slots-mount" class="deck-slots-board"></div>
-            </div>
-
-            <!-- Grade 4x2 (4 em cima + 4 em baixo) igual ao jogo -->
-            <div class="field">
-              <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:0.5rem;">
-                <div class="tabs" role="tablist">
-                  <button type="button" class="tab-btn is-active" data-picker-cost="3">Custo 3 (<span id="cnt-c3">0</span>/3)</button>
-                  <button type="button" class="tab-btn" data-picker-cost="5">Custo 5 (<span id="cnt-c5">0</span>/3)</button>
-                  <button type="button" class="tab-btn" data-picker-cost="8">Custo 8 (<span id="cnt-c8">0</span>/3)</button>
-                </div>
-                <input id="picker-search-input" type="search" class="input" style="max-width:190px;" placeholder="Buscar carta…" />
-              </div>
-
-              <div id="game-grid-mount" class="game-card-grid-4x2" style="margin-top:0.45rem;"></div>
-
-              <div class="pager-bar">
-                <button type="button" class="btn btn-secondary btn-sm" id="btn-grid-prev">← Anterior</button>
-                <span id="grid-page-label" class="mono"></span>
-                <button type="button" class="btn btn-secondary btn-sm" id="btn-grid-next">Próxima →</button>
-              </div>
-
-              <span id="picker-validation-msg" class="field-hint"></span>
-            </div>
-
-            ${
-              !deck && bosses.length > 0
-                ? `
-              <div class="field">
-                <label for="dk-boss-link">Vincular automaticamente ao chefe</label>
-                <select id="dk-boss-link" name="link_boss_id" class="select">
-                  <option value="">Não vincular agora</option>
-                  ${ctx.currentWeekBosses
-                    .map((b) => {
-                      const m = bossMeta(b.boss_key);
-                      return `<option value="${escapeHtml(b.id)}" ${
-                        b.id === rememberedBossIdForDecks ? "selected" : ""
-                      }>${m.emblem} ${escapeHtml(m.name)} (${escapeHtml(b.modifier_name)})</option>`;
-                    })
-                    .join("")}
-                </select>
-              </div>
-            `
-                : ""
+          if (!deck && payload.boss_id) {
+            const existingLinks = await repository.getBossDecks(payload.boss_id);
+            const orderedIds = existingLinks.map((x) => x.deck_id);
+            if (!orderedIds.includes(saved.id)) {
+              await repository.setBossDecks(payload.boss_id, [...orderedIds, saved.id]);
             }
-
-            <div class="field">
-              <label for="dk-strategy">Estratégia resumida *</label>
-              <textarea id="dk-strategy" name="strategy" class="textarea" style="min-height:56px;" required placeholder="Qual a ideia principal do deck contra o chefe?">${escapeHtml(
-                deck?.strategy || ""
-              )}</textarea>
-            </div>
-
-            <details>
-              <summary style="cursor:pointer; font-size:0.82rem; color:var(--text-secondary);">
-                + Como jogar e observações (opcional)
-              </summary>
-              <div class="form-grid" style="margin-top:0.6rem;">
-                <div class="field">
-                  <label for="dk-howto">Como jogar</label>
-                  <textarea id="dk-howto" name="how_to_play" class="textarea" style="min-height:56px;">${escapeHtml(
-                    deck?.how_to_play || ""
-                  )}</textarea>
-                </div>
-                <div class="form-grid cols-2">
-                  <div class="field">
-                    <label for="dk-author">Autor</label>
-                    <input id="dk-author" name="author" class="input" value="${escapeHtml(
-                      deck?.author || currentUser.nickname
-                    )}" />
-                  </div>
-                  <div class="field">
-                    <label for="dk-source">Faixa de pontos</label>
-                    <input id="dk-source" name="source_note" class="input" value="${escapeHtml(
-                      deck?.source_note || ""
-                    )}" placeholder="Ex.: 50K–80K" />
-                  </div>
-                </div>
-              </div>
-            </details>
-
-            <div class="modal-footer">
-              <button type="button" class="btn btn-ghost" data-close-modal>Cancelar</button>
-              <button type="submit" class="btn btn-primary">Salvar Deck</button>
-            </div>
-          </form>
-        `,
-        onMount(dialog) {
-          const slotsMount = dialog.querySelector("#deck-slots-mount");
-          const gridMount = dialog.querySelector("#game-grid-mount");
-          const valMsg = dialog.querySelector("#picker-validation-msg");
-          const pageLabel = dialog.querySelector("#grid-page-label");
-          const prevBtn = dialog.querySelector("#btn-grid-prev");
-          const nextBtn = dialog.querySelector("#btn-grid-next");
-
-          function renderBuilder() {
-            dialog.querySelector("#cnt-c3").textContent = String(picked[3].length);
-            dialog.querySelector("#cnt-c5").textContent = String(picked[5].length);
-            dialog.querySelector("#cnt-c8").textContent = String(picked[8].length);
-
-            // 1. Renderiza os 3 grupos de 3 slots
-            slotsMount.innerHTML = [3, 5, 8]
-              .map((cost) => {
-                const list = picked[cost];
-                const tiles = [0, 1, 2]
-                  .map((slotIdx) => {
-                    const cardId = list[slotIdx];
-                    const card = cardId ? cardMap.get(cardId) : null;
-                    if (!card) {
-                      return `<div class="deck-slot-tile"><span>+${cost}</span></div>`;
-                    }
-                    const label = card.name_pt || card.name;
-                    const safeImg = sanitizeImageSrc(card.image_url);
-                    return `
-                      <button
-                        type="button"
-                        class="deck-slot-tile is-filled rarity-${escapeHtml(card.rarity)}"
-                        data-remove-slot="${cost}:${escapeHtml(card.id)}"
-                        title="Remover ${escapeHtml(label)}"
-                      >
-                        <span class="slot-thumb">
-                          ${
-                            safeImg
-                              ? `<img src="${escapeHtml(safeImg)}" alt="" />`
-                              : escapeHtml(cardInitials(label))
-                          }
-                        </span>
-                        <span class="game-card-tile-name">${escapeHtml(label)}</span>
-                      </button>
-                    `;
-                  })
-                  .join("");
-                return `
-                  <div class="deck-slot-group">
-                    <div class="deck-cost-group-header">
-                      <span>Custo ${cost}</span>
-                      <span class="mono">${list.length}/3</span>
-                    </div>
-                    <div class="deck-slot-row">${tiles}</div>
-                  </div>
-                `;
-              })
-              .join("");
-
-            slotsMount.querySelectorAll("[data-remove-slot]").forEach((btn) => {
-              btn.addEventListener("click", () => {
-                const [cStr, cardId] = btn.dataset.removeSlot.split(":");
-                const c = Number(cStr);
-                picked[c] = picked[c].filter((id) => id !== cardId);
-                renderBuilder();
-              });
-            });
-
-            // 2. Filtra e pagina em blocos de 8 cartas (4 em cima + 4 em baixo)
-            const q = pickerSearch.trim().toLowerCase();
-            const filtered = cardCatalog.filter((c) => {
-              if (c.cost !== pickerCost) return false;
-              if (!q) return true;
-              const hay = `${c.name_pt} ${c.name} ${c.ability_text}`.toLowerCase();
-              return hay.includes(q);
-            });
-
-            const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
-            if (pickerPage >= totalPages) pickerPage = totalPages - 1;
-            const pageCards = filtered.slice(
-              pickerPage * PAGE_SIZE,
-              pickerPage * PAGE_SIZE + PAGE_SIZE
-            );
-
-            gridMount.innerHTML =
-              pageCards.length === 0
-                ? `<div style="grid-column:1/-1; text-align:center; padding:1rem; color:var(--text-muted);">Nenhuma carta encontrada.</div>`
-                : pageCards
-                    .map((c) => {
-                      const isPicked = picked[pickerCost].includes(c.id);
-                      const label = c.name_pt || c.name;
-                      const safeImg = sanitizeImageSrc(c.image_url);
-                      return `
-                      <button
-                        type="button"
-                        class="game-card-tile rarity-${escapeHtml(c.rarity)} ${
-                        isPicked ? "is-picked" : ""
-                      }"
-                        data-toggle-card="${escapeHtml(c.id)}"
-                        title="${escapeHtml(c.ability_text || label)}"
-                      >
-                        <span class="game-card-tile-cost cost-${c.cost}">${c.cost}</span>
-                        ${isPicked ? `<span class="game-card-tile-check">✓</span>` : ""}
-                        <span class="tile-thumb">
-                          ${
-                            safeImg
-                              ? `<img src="${escapeHtml(safeImg)}" alt="" />`
-                              : escapeHtml(cardInitials(label))
-                          }
-                        </span>
-                        <span class="game-card-tile-name">${escapeHtml(label)}</span>
-                      </button>
-                    `;
-                    })
-                    .join("");
-
-            pageLabel.textContent = `Página ${pickerPage + 1} de ${totalPages} (${filtered.length} cartas)`;
-            prevBtn.disabled = pickerPage <= 0;
-            nextBtn.disabled = pickerPage >= totalPages - 1;
-
-            gridMount.querySelectorAll("[data-toggle-card]").forEach((btn) => {
-              btn.addEventListener("click", () => {
-                const cardId = btn.dataset.toggleCard;
-                const list = picked[pickerCost];
-                if (list.includes(cardId)) {
-                  picked[pickerCost] = list.filter((id) => id !== cardId);
-                } else {
-                  if (list.length >= 3) {
-                    showToast(
-                      `Você já escolheu 3 cartas de custo ${pickerCost}. Remova uma para trocar.`,
-                      "warning"
-                    );
-                    return;
-                  }
-                  picked[pickerCost] = [...list, cardId];
-                  // Avança automaticamente para o próximo custo quando completa 3 cartas
-                  if (picked[pickerCost].length === 3 && pickerCost < 8) {
-                    const nextCost = pickerCost === 3 ? 5 : 8;
-                    if (picked[nextCost].length < 3) {
-                      pickerCost = nextCost;
-                      pickerPage = 0;
-                      dialog.querySelectorAll("[data-picker-cost]").forEach((t) => {
-                        t.classList.toggle("is-active", Number(t.dataset.pickerCost) === pickerCost);
-                      });
-                    }
-                  }
-                }
-                renderBuilder();
-              });
-            });
-
-            const check = validateDeckCards(picked[3], picked[5], picked[8], cardCatalog);
-            valMsg.textContent = check.valid ? "✓ Deck completo (3 + 3 + 3)." : check.error;
-            valMsg.style.color = check.valid
-              ? "var(--brand-green-bright)"
-              : "var(--status-warning-text)";
           }
 
-          dialog.querySelectorAll("[data-picker-cost]").forEach((tab) => {
-            tab.addEventListener("click", () => {
-              pickerCost = Number(tab.dataset.pickerCost);
-              pickerPage = 0;
-              dialog.querySelectorAll("[data-picker-cost]").forEach((t) => {
-                t.classList.toggle("is-active", Number(t.dataset.pickerCost) === pickerCost);
-              });
-              renderBuilder();
-            });
-          });
-
-          dialog.querySelector("#picker-search-input")?.addEventListener("input", (e) => {
-            pickerSearch = e.target.value;
-            pickerPage = 0;
-            renderBuilder();
-          });
-
-          prevBtn.addEventListener("click", () => {
-            if (pickerPage > 0) {
-              pickerPage--;
-              renderBuilder();
-            }
-          });
-
-          nextBtn.addEventListener("click", () => {
-            pickerPage++;
-            renderBuilder();
-          });
-
-          renderBuilder();
-
-          dialog.querySelector("#deck-modal-form").addEventListener("submit", async (e) => {
-            e.preventDefault();
-            const f = e.currentTarget;
-            try {
-              const saved = await repository.upsertDeck({
-                id: deck?.id,
-                name: f.name.value,
-                tier: f.tier.value,
-                difficulty: f.difficulty.value,
-                cards_cost3: picked[3],
-                cards_cost5: picked[5],
-                cards_cost8: picked[8],
-                strategy: f.strategy.value,
-                how_to_play: f.how_to_play?.value || "",
-                author: f.author?.value || currentUser.nickname,
-                source_note: f.source_note?.value || "",
-              });
-
-              // Se o admin escolheu vincular imediatamente ao chefe
-              const linkBossId = f.link_boss_id?.value;
-              if (!deck && linkBossId) {
-                const existingLinks = await repository.getBossDecks(linkBossId);
-                const orderedIds = existingLinks.map((x) => x.deck_id);
-                if (!orderedIds.includes(saved.id)) {
-                  await repository.setBossDecks(linkBossId, [...orderedIds, saved.id]);
-                }
-              }
-
-              closeModal();
-              showToast("Deck salvo com sucesso!", "success");
-              await refreshApp();
-            } catch (err) {
-              showToast(err.message || "Erro ao salvar deck.", "error");
-            }
-          });
+          showToast("Deck salvo com sucesso!", "success");
+          await refreshApp();
         },
       });
     }
@@ -761,18 +450,140 @@ export async function renderAdminPage(container, { currentUser, refreshApp }) {
   }
 
   // =========================================================================
-  // ABA 2: APROVAÇÕES
+  // ABA 2: APROVAÇÕES (SUGESTÕES DE DECKS + PONTUAÇÕES)
   // =========================================================================
   if (rememberedAdminTab === "approvals") {
     const recentReviewed = scoreEntries.filter((s) => s.status !== "pending").slice(0, 10);
+    const reviewedSuggestions = deckSuggestions.filter((s) => s.status !== "pending").slice(0, 8);
 
     mount.innerHTML = `
       <div class="page-section">
+        <!-- Sugestões de Decks enviadas pelos jogadores -->
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title">Sugestões de Decks Pendentes (${pendingDeckSuggestions.length})</h2>
+              <p class="card-muted">Ao aprovar, o deck é criado e vinculado automaticamente aos decks recomendados do chefe escolhido.</p>
+            </div>
+          </div>
+
+          ${
+            pendingDeckSuggestions.length === 0
+              ? `<div class="empty-state">Nenhuma sugestão de deck aguardando aprovação.</div>`
+              : `
+            <div style="display:flex; flex-direction:column; gap:0.85rem;">
+              ${pendingDeckSuggestions
+                .map((sug) => {
+                  const boss = bossMap.get(sug.boss_id);
+                  const week = boss ? weekMap.get(boss.week_id) : null;
+                  const meta = boss ? bossMeta(boss.boss_key) : null;
+                  return `
+                  <article class="deck-card">
+                    <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:flex-start; gap:0.65rem;">
+                      <div>
+                        <div style="display:flex; flex-wrap:wrap; align-items:center; gap:0.4rem; margin-bottom:0.25rem;">
+                          <span class="badge badge-fire">
+                            ${boss ? `Fase ${boss.order} · ` : ""}${
+                    meta ? `${meta.emblem} ${escapeHtml(meta.name)}` : "Chefe"
+                  }
+                          </span>
+                          ${week ? `<span class="badge badge-neutral">${escapeHtml(week.label)}</span>` : ""}
+                          <span class="badge ${tierBadgeClass(sug.tier)}">${tierLabel(sug.tier)}</span>
+                          <span class="badge ${difficultyBadgeClass(sug.difficulty)}">${difficultyLabel(
+                    sug.difficulty
+                  )}</span>
+                        </div>
+                        <h3 style="font-size:1.02rem;">${escapeHtml(sug.name)}</h3>
+                        <p class="card-muted" style="font-size:0.78rem;">
+                          Sugerido por <strong>${escapeHtml(sug.author || "Jogador")}</strong>
+                          ${sug.source_note ? ` · ${escapeHtml(sug.source_note)}` : ""}
+                        </p>
+                      </div>
+
+                      <div class="btn-group">
+                        <button type="button" class="btn btn-green btn-sm" data-approve-sug="${escapeHtml(
+                          sug.id
+                        )}">${icon("check", 14)} Aprovar e Publicar</button>
+                        <button type="button" class="btn btn-danger btn-sm" data-reject-sug="${escapeHtml(
+                          sug.id
+                        )}">${icon("x", 14)} Rejeitar</button>
+                      </div>
+                    </div>
+
+                    ${renderDeckNineRow(sug, cardMap)}
+
+                    ${
+                      sug.strategy
+                        ? `<p style="font-size:0.83rem;"><strong>Estratégia:</strong> <span class="card-muted">${escapeHtml(
+                            sug.strategy
+                          )}</span></p>`
+                        : ""
+                    }
+                    ${
+                      sug.how_to_play
+                        ? `<p style="font-size:0.83rem;"><strong>Como jogar:</strong> <span class="card-muted">${escapeHtml(
+                            sug.how_to_play
+                          )}</span></p>`
+                        : ""
+                    }
+                  </article>
+                `;
+                })
+                .join("")}
+            </div>
+          `
+          }
+
+          ${
+            reviewedSuggestions.length > 0
+              ? `
+            <details style="margin-top:0.85rem;">
+              <summary style="cursor:pointer; font-size:0.82rem; color:var(--text-secondary);">
+                Histórico de sugestões revisadas (${reviewedSuggestions.length})
+              </summary>
+              <div style="display:flex; flex-direction:column; gap:0.45rem; margin-top:0.55rem;">
+                ${reviewedSuggestions
+                  .map((s) => {
+                    const b = bossMap.get(s.boss_id);
+                    const m = b ? bossMeta(b.boss_key) : null;
+                    return `
+                    <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:0.5rem; padding:0.45rem 0.65rem; border:1px solid var(--border-subtle); border-radius:var(--radius-sm);">
+                      <div style="font-size:0.82rem;">
+                        <strong>${escapeHtml(s.name)}</strong>
+                        <span class="card-muted"> · ${m ? `${m.emblem} ${escapeHtml(m.name)}` : ""} · por ${escapeHtml(
+                      s.author || "Jogador"
+                    )}</span>
+                      </div>
+                      <div style="display:flex; align-items:center; gap:0.45rem;">
+                        <span class="badge ${scoreStatusBadgeClass(s.status)}">${scoreStatusLabel(
+                      s.status
+                    )}</span>
+                        <button type="button" class="btn btn-ghost btn-sm" data-del-sug="${escapeHtml(
+                          s.id
+                        )}">Remover</button>
+                      </div>
+                    </div>
+                  `;
+                  })
+                  .join("")}
+              </div>
+            </details>
+          `
+              : ""
+          }
+        </div>
+
         <div class="card">
           <div class="card-header">
             <div>
               <h2 class="card-title">Pontuações Pendentes (${pendingEntries.length})</h2>
-              <p class="card-muted">Ajuste o valor em K (ex.: "64" ou "64000") antes de aprovar ou rejeitar.</p>
+              <p class="card-muted">
+                ${
+                  featureFlags.enableScores
+                    ? 'Ajuste o valor em K (ex.: "64" ou "64000") antes de aprovar ou rejeitar.'
+                    : "O recurso Lançar Pontos está desabilitado nas Feature Flags (aba Configurações)."
+                }
+              </p>
             </div>
           </div>
 
@@ -891,6 +702,38 @@ export async function renderAdminPage(container, { currentUser, refreshApp }) {
       </div>
     `;
 
+    mount.querySelectorAll("[data-approve-sug]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        try {
+          await repository.reviewDeckSuggestion(btn.dataset.approveSug, "approved");
+          showToast("Deck aprovado e publicado nos recomendados do chefe!", "success");
+          await refreshApp();
+        } catch (err) {
+          showToast(err.message || "Erro ao aprovar sugestão.", "error");
+        }
+      });
+    });
+
+    mount.querySelectorAll("[data-reject-sug]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        try {
+          await repository.reviewDeckSuggestion(btn.dataset.rejectSug, "rejected");
+          showToast("Sugestão de deck rejeitada.", "warning");
+          await refreshApp();
+        } catch (err) {
+          showToast(err.message || "Erro ao rejeitar sugestão.", "error");
+        }
+      });
+    });
+
+    mount.querySelectorAll("[data-del-sug]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        await repository.deleteDeckSuggestion(btn.dataset.delSug);
+        showToast("Registro removido.", "info");
+        await refreshApp();
+      });
+    });
+
     mount.querySelectorAll("[data-approve-entry]").forEach((btn) => {
       btn.addEventListener("click", async () => {
         const id = btn.dataset.approveEntry;
@@ -924,7 +767,7 @@ export async function renderAdminPage(container, { currentUser, refreshApp }) {
   }
 
   // =========================================================================
-  // ABA 3: SEMANAS & CHEFES
+  // ABA 3: SEMANAS & CHEFES (COM CATÁLOGO DE CHEFES REUTILIZÁVEL POR FASE)
   // =========================================================================
   if (rememberedAdminTab === "weeks") {
     const selectedWeekBosses = bosses
@@ -935,11 +778,20 @@ export async function renderAdminPage(container, { currentUser, refreshApp }) {
       <div class="page-section">
         <div class="card">
           <div class="card-header">
-            <h2 class="card-title">Semanas da Corrida</h2>
-            <button type="button" class="btn btn-primary btn-sm" id="btn-new-week">${icon(
-              "plus",
-              14
-            )} Nova Semana</button>
+            <div>
+              <h2 class="card-title">Semanas da Corrida</h2>
+              <p class="card-muted">Defina os chefes das Fases 1, 2 e 3 usando o catálogo de chefes cadastrados.</p>
+            </div>
+            <div class="btn-group">
+              <button type="button" class="btn btn-secondary btn-sm" id="btn-new-boss-catalog">${icon(
+                "plus",
+                14
+              )} Novo Chefe</button>
+              <button type="button" class="btn btn-primary btn-sm" id="btn-new-week">${icon(
+                "plus",
+                14
+              )} Nova Semana</button>
+            </div>
           </div>
           <div class="table-wrap">
             <table class="data-table" style="min-width:560px;">
@@ -1008,7 +860,10 @@ export async function renderAdminPage(container, { currentUser, refreshApp }) {
                 return `
                 <div class="boss-card">
                   <div style="display:flex; justify-content:space-between; align-items:center; gap:0.5rem;">
-                    <strong>${m.emblem} ${escapeHtml(m.name)}</strong>
+                    <div>
+                      <span class="badge badge-neutral mono" style="font-size:0.68rem; margin-bottom:0.2rem;">Fase ${b.order}</span>
+                      <div><strong>${m.emblem} ${escapeHtml(m.name)}</strong></div>
+                    </div>
                     <button type="button" class="btn btn-secondary btn-sm" data-edit-boss="${escapeHtml(
                       b.id
                     )}">Editar</button>
@@ -1028,9 +883,75 @@ export async function renderAdminPage(container, { currentUser, refreshApp }) {
       </div>
     `;
 
+    function buildBossOptionsHtml(list, selectedKey) {
+      return list
+        .map(
+          (bc) => `
+        <option value="${escapeHtml(bc.boss_key)}" ${
+            bc.boss_key === selectedKey ? "selected" : ""
+          }>${escapeHtml(bc.emblem || "👹")} ${escapeHtml(bc.name)}</option>
+      `
+        )
+        .join("");
+    }
+
+    function openBossCatalogModal() {
+      openModal({
+        title: "Cadastrar Novo Chefe no Catálogo",
+        bodyHtml: `
+          <form id="boss-catalog-form" class="form-grid">
+            <div class="form-grid cols-2">
+              <div class="field">
+                <label for="bc-name">Nome do chefe *</label>
+                <input id="bc-name" name="name" class="input" required placeholder="Ex.: Rei Escaravelho" />
+              </div>
+              <div class="field">
+                <label for="bc-emblem">Ícone / Emoji</label>
+                <input id="bc-emblem" name="emblem" class="input" value="👹" maxlength="6" />
+              </div>
+            </div>
+            <div class="field">
+              <label for="bc-how">Dica padrão de como vencer (opcional)</label>
+              <textarea id="bc-how" name="default_how_to_win" class="textarea" placeholder="Estratégia geral contra este chefe…"></textarea>
+            </div>
+            <div class="modal-footer">
+              <button type="button" class="btn btn-ghost" data-close-modal>Cancelar</button>
+              <button type="submit" class="btn btn-primary">Cadastrar Chefe</button>
+            </div>
+          </form>
+        `,
+        onMount(dialog) {
+          dialog.querySelector("#boss-catalog-form").addEventListener("submit", async (e) => {
+            e.preventDefault();
+            const f = e.currentTarget;
+            try {
+              await repository.upsertBossCatalog({
+                name: f.name.value,
+                emblem: f.emblem.value || "👹",
+                default_how_to_win: f.default_how_to_win.value || "",
+              });
+              closeModal();
+              showToast("Chefe cadastrado no catálogo!", "success");
+              await refreshApp();
+            } catch (err) {
+              showToast(err.message || "Erro ao cadastrar chefe.", "error");
+            }
+          });
+        },
+      });
+    }
+
     function openWeekModal(week = null) {
       const nowIso = new Date().toISOString();
       const plus7d = new Date(Date.now() + 7 * 86400000).toISOString();
+      const existingWeekBosses = week
+        ? bosses.filter((b) => b.week_id === week.id).sort((a, b) => a.order - b.order)
+        : [];
+      let localCatalog = [...bossCatalog];
+      const def1 = existingWeekBosses[0]?.boss_key || localCatalog[0]?.boss_key || "capn_beetlejuice";
+      const def2 = existingWeekBosses[1]?.boss_key || localCatalog[1]?.boss_key || "queen_wasp";
+      const def3 = existingWeekBosses[2]?.boss_key || localCatalog[2]?.boss_key || "golden_beetle";
+
       openModal({
         title: week ? "Editar Semana" : "Nova Semana",
         bodyHtml: `
@@ -1063,6 +984,40 @@ export async function renderAdminPage(container, { currentUser, refreshApp }) {
                 <option value="finished" ${week?.status === "finished" ? "selected" : ""}>Encerrada</option>
               </select>
             </div>
+
+            <!-- Seleção de Chefe por Fase (Fase 1, Fase 2, Fase 3) -->
+            <div class="form-grid cols-3">
+              <div class="field">
+                <label for="wk-boss-1">Chefe — Fase 1 *</label>
+                <select id="wk-boss-1" name="boss_1" class="select" required>
+                  ${buildBossOptionsHtml(localCatalog, def1)}
+                </select>
+              </div>
+              <div class="field">
+                <label for="wk-boss-2">Chefe — Fase 2 *</label>
+                <select id="wk-boss-2" name="boss_2" class="select" required>
+                  ${buildBossOptionsHtml(localCatalog, def2)}
+                </select>
+              </div>
+              <div class="field">
+                <label for="wk-boss-3">Chefe — Fase 3 *</label>
+                <select id="wk-boss-3" name="boss_3" class="select" required>
+                  ${buildBossOptionsHtml(localCatalog, def3)}
+                </select>
+              </div>
+            </div>
+
+            <details id="wk-inline-boss-details">
+              <summary style="cursor:pointer; font-size:0.82rem; color:var(--brand-green-bright);">
+                + Chefe não está na lista? Cadastrar novo boss agora
+              </summary>
+              <div class="toolbar" style="margin-top:0.5rem;">
+                <input id="wk-new-boss-name" type="text" class="input" style="flex:1 1 160px;" placeholder="Nome do novo chefe…" />
+                <input id="wk-new-boss-emblem" type="text" class="input" style="width:64px; text-align:center;" value="👹" maxlength="6" />
+                <button type="button" class="btn btn-green btn-sm" id="btn-wk-add-boss">Cadastrar</button>
+              </div>
+            </details>
+
             <div class="modal-footer">
               <button type="button" class="btn btn-ghost" data-close-modal>Cancelar</button>
               <button type="submit" class="btn btn-primary">Salvar</button>
@@ -1070,6 +1025,36 @@ export async function renderAdminPage(container, { currentUser, refreshApp }) {
           </form>
         `,
         onMount(dialog) {
+          dialog.querySelector("#btn-wk-add-boss")?.addEventListener("click", async () => {
+            const nameInput = dialog.querySelector("#wk-new-boss-name");
+            const emblemInput = dialog.querySelector("#wk-new-boss-emblem");
+            const name = (nameInput?.value || "").trim();
+            if (!name) {
+              showToast("Digite o nome do novo chefe.", "warning");
+              return;
+            }
+            try {
+              const created = await repository.upsertBossCatalog({
+                name,
+                emblem: (emblemInput?.value || "👹").trim() || "👹",
+                default_how_to_win: "",
+              });
+              localCatalog = [...localCatalog, created].sort((a, b) =>
+                a.name.localeCompare(b.name)
+              );
+              ["#wk-boss-1", "#wk-boss-2", "#wk-boss-3"].forEach((selId) => {
+                const sel = dialog.querySelector(selId);
+                if (!sel) return;
+                const currentVal = sel.value;
+                sel.innerHTML = buildBossOptionsHtml(localCatalog, currentVal);
+              });
+              nameInput.value = "";
+              showToast(`Chefe "${created.name}" adicionado à lista!`, "success");
+            } catch (err) {
+              showToast(err.message || "Erro ao cadastrar chefe.", "error");
+            }
+          });
+
           dialog.querySelector("#week-modal-form").addEventListener("submit", async (e) => {
             e.preventDefault();
             const f = e.currentTarget;
@@ -1086,6 +1071,7 @@ export async function renderAdminPage(container, { currentUser, refreshApp }) {
               end_at: endIso,
               status: f.status.value,
               min_points_k: clubSettings.goal_1_k || 100,
+              boss_keys: [f.boss_1.value, f.boss_2.value, f.boss_3.value],
             });
             rememberedWeekId = saved.id;
             closeModal();
@@ -1097,11 +1083,27 @@ export async function renderAdminPage(container, { currentUser, refreshApp }) {
     }
 
     function openBossModal(boss) {
-      const m = bossMeta(boss.boss_key);
+      let localCatalog = [...bossCatalog];
       openModal({
-        title: `Editar ${m.name}`,
+        title: `Editar Chefe — Fase ${boss.order}`,
         bodyHtml: `
           <form id="boss-modal-form" class="form-grid">
+            <div class="field">
+              <label for="bs-boss-key">Chefe desta fase *</label>
+              <select id="bs-boss-key" name="boss_key" class="select" required>
+                ${buildBossOptionsHtml(localCatalog, boss.boss_key)}
+              </select>
+            </div>
+            <details>
+              <summary style="cursor:pointer; font-size:0.82rem; color:var(--brand-green-bright);">
+                + Cadastrar novo chefe no catálogo
+              </summary>
+              <div class="toolbar" style="margin-top:0.5rem;">
+                <input id="bs-new-boss-name" type="text" class="input" style="flex:1 1 160px;" placeholder="Nome do novo chefe…" />
+                <input id="bs-new-boss-emblem" type="text" class="input" style="width:64px; text-align:center;" value="👹" maxlength="6" />
+                <button type="button" class="btn btn-green btn-sm" id="btn-bs-add-boss">Cadastrar</button>
+              </div>
+            </details>
             <div class="field">
               <label for="bs-mod-name">Nome do modificador *</label>
               <input id="bs-mod-name" name="modifier_name" class="input" required value="${escapeHtml(
@@ -1127,11 +1129,38 @@ export async function renderAdminPage(container, { currentUser, refreshApp }) {
           </form>
         `,
         onMount(dialog) {
+          dialog.querySelector("#btn-bs-add-boss")?.addEventListener("click", async () => {
+            const nameInput = dialog.querySelector("#bs-new-boss-name");
+            const emblemInput = dialog.querySelector("#bs-new-boss-emblem");
+            const name = (nameInput?.value || "").trim();
+            if (!name) {
+              showToast("Digite o nome do novo chefe.", "warning");
+              return;
+            }
+            try {
+              const created = await repository.upsertBossCatalog({
+                name,
+                emblem: (emblemInput?.value || "👹").trim() || "👹",
+                default_how_to_win: "",
+              });
+              localCatalog = [...localCatalog, created].sort((a, b) =>
+                a.name.localeCompare(b.name)
+              );
+              const sel = dialog.querySelector("#bs-boss-key");
+              if (sel) sel.innerHTML = buildBossOptionsHtml(localCatalog, created.boss_key);
+              nameInput.value = "";
+              showToast(`Chefe "${created.name}" criado e selecionado!`, "success");
+            } catch (err) {
+              showToast(err.message || "Erro ao cadastrar chefe.", "error");
+            }
+          });
+
           dialog.querySelector("#boss-modal-form").addEventListener("submit", async (e) => {
             e.preventDefault();
             const f = e.currentTarget;
             await repository.upsertBoss({
               id: boss.id,
+              boss_key: f.boss_key.value,
               modifier_name: f.modifier_name.value,
               modifier_text: f.modifier_text.value,
               how_to_win: f.how_to_win.value,
@@ -1144,6 +1173,7 @@ export async function renderAdminPage(container, { currentUser, refreshApp }) {
       });
     }
 
+    mount.querySelector("#btn-new-boss-catalog")?.addEventListener("click", () => openBossCatalogModal());
     mount.querySelector("#btn-new-week")?.addEventListener("click", () => openWeekModal());
     mount.querySelector("#admin-bosses-week-select")?.addEventListener("change", (e) => {
       rememberedWeekId = e.target.value;
@@ -1193,7 +1223,7 @@ export async function renderAdminPage(container, { currentUser, refreshApp }) {
               <thead>
                 <tr>
                   <th>Apelido</th>
-                  <th>E-mail de acesso</th>
+                  <th>Senha de acesso</th>
                   <th>Poder</th>
                   <th>Situação</th>
                   <th>Ações</th>
@@ -1205,10 +1235,10 @@ export async function renderAdminPage(container, { currentUser, refreshApp }) {
                     (p) => `
                   <tr class="${p.active ? "" : "row-inactive"}">
                     <td><strong>${escapeHtml(p.nickname)}</strong></td>
-                    <td class="card-muted" style="font-size:0.8rem;">
+                    <td style="font-size:0.8rem;">
                       ${
-                        p.email
-                          ? escapeHtml(p.email)
+                        p.has_password
+                          ? `<span class="badge badge-green">Senha definida</span>`
                           : `<span class="badge badge-neutral">1º acesso pendente</span>`
                       }
                     </td>
@@ -1224,10 +1254,10 @@ export async function renderAdminPage(container, { currentUser, refreshApp }) {
                           p.id
                         )}">Editar</button>
                         ${
-                          p.email
-                            ? `<button type="button" class="btn btn-ghost btn-sm" data-reset-email="${escapeHtml(
+                          p.has_password
+                            ? `<button type="button" class="btn btn-ghost btn-sm" data-reset-password="${escapeHtml(
                                 p.id
-                              )}">Resetar e-mail</button>`
+                              )}">Limpar senha</button>`
                             : ""
                         }
                         <button type="button" class="btn ${
@@ -1261,13 +1291,6 @@ export async function renderAdminPage(container, { currentUser, refreshApp }) {
               )}" />
             </div>
             <div class="field">
-              <label for="pl-email">E-mail de acesso (opcional)</label>
-              <input id="pl-email" name="email" type="email" class="input" value="${escapeHtml(
-                player?.email || ""
-              )}" placeholder="Deixe vazio para o jogador definir no 1º acesso" />
-              <span class="field-hint">Usado para receber o código OTP de login. Se alterado, o jogador precisará confirmar o novo e-mail.</span>
-            </div>
-            <div class="field">
               <label for="pl-power">Poder da Conta (%)</label>
               <input id="pl-power" name="account_power_pct" type="number" min="100" max="5000" class="input mono" required value="${escapeHtml(
                 player?.account_power_pct ?? 250
@@ -1283,17 +1306,11 @@ export async function renderAdminPage(container, { currentUser, refreshApp }) {
           dialog.querySelector("#player-modal-form").addEventListener("submit", async (e) => {
             e.preventDefault();
             const f = e.currentTarget;
-            const rawEmail = (f.email?.value || "").trim().toLowerCase();
-            if (rawEmail && !isValidEmail(rawEmail)) {
-              showToast("Digite um e-mail válido ou deixe em branco.", "error");
-              f.email.focus();
-              return;
-            }
             try {
               await repository.upsertPlayer({
                 id: player?.id,
                 nickname: f.nickname.value,
-                email: rawEmail || null,
+                email: player?.email || null,
                 role: "membro",
                 trophies: player?.trophies ?? 0,
                 account_power_pct: Number(f.account_power_pct.value),
@@ -1314,23 +1331,23 @@ export async function renderAdminPage(container, { currentUser, refreshApp }) {
     mount.querySelectorAll("[data-edit-player]").forEach((btn) => {
       btn.addEventListener("click", () => openPlayerModal(playerMap.get(btn.dataset.editPlayer)));
     });
-    mount.querySelectorAll("[data-reset-email]").forEach((btn) => {
+    mount.querySelectorAll("[data-reset-password]").forEach((btn) => {
       btn.addEventListener("click", async () => {
-        const pl = playerMap.get(btn.dataset.resetEmail);
+        const pl = playerMap.get(btn.dataset.resetPassword);
         if (
           !pl ||
           !window.confirm(
-            `Resetar o e-mail de "${pl.nickname}"? No próximo acesso o jogador deverá cadastrar e confirmar um novo e-mail.`
+            `Limpar a senha de "${pl.nickname}"? No próximo login, o jogador poderá definir uma nova senha.`
           )
         ) {
           return;
         }
         try {
-          await repository.resetPlayerEmail(pl.id);
-          showToast(`E-mail de ${pl.nickname} resetado.`, "info");
+          await repository.resetPlayerPassword(pl.id);
+          showToast(`Senha de ${pl.nickname} limpa!`, "info");
           await refreshApp();
         } catch (err) {
-          showToast(err.message || "Erro ao resetar e-mail.", "error");
+          showToast(err.message || "Erro ao limpar senha.", "error");
         }
       });
     });
@@ -1351,10 +1368,62 @@ export async function renderAdminPage(container, { currentUser, refreshApp }) {
   }
 
   // =========================================================================
-  // ABA 5: CONFIGURAÇÕES & CÓPIA DE SEGURANÇA
+  // ABA 5: CONFIGURAÇÕES, FEATURE FLAGS & CÓPIA DE SEGURANÇA
   // =========================================================================
   mount.innerHTML = `
     <div class="page-section">
+      <!-- Feature Flags do Painel -->
+      <div class="card card-hero">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">${icon("shield", 16)} Recursos do Painel (Feature Flags)</h2>
+            <p class="card-muted">Ative ou desative módulos do clube a qualquer momento. Por padrão o painel foca em Chefes da Semana, Decks e Sugestões.</p>
+          </div>
+        </div>
+
+        <form id="feature-flags-form" class="form-grid">
+          <label class="filter-pill" style="display:flex; align-items:flex-start; justify-content:space-between; gap:0.75rem; padding:0.75rem 0.9rem; cursor:pointer;">
+            <div>
+              <strong>Login do jogador com senha</strong>
+              <div class="card-muted" style="font-size:0.8rem;">
+                Quando desabilitado, jogadores acessam direto os chefes e decks sem autenticação. Quando habilitado, cada jogador define sua senha no 1º acesso.
+              </div>
+            </div>
+            <input type="checkbox" name="enable_player_auth" ${
+              featureFlags.enablePlayerAuth ? "checked" : ""
+            } style="width:18px; height:18px; margin-top:0.15rem; accent-color:var(--brand-green);" />
+          </label>
+
+          <label class="filter-pill" style="display:flex; align-items:flex-start; justify-content:space-between; gap:0.75rem; padding:0.75rem 0.9rem; cursor:pointer;">
+            <div>
+              <strong>Ranking e Metas do Clube</strong>
+              <div class="card-muted" style="font-size:0.8rem;">
+                Exibe a aba de Ranking, detalhes dos jogadores e o painel de Metas do Clube.
+              </div>
+            </div>
+            <input type="checkbox" name="enable_ranking" ${
+              featureFlags.enableRanking ? "checked" : ""
+            } style="width:18px; height:18px; margin-top:0.15rem; accent-color:var(--brand-green);" />
+          </label>
+
+          <label class="filter-pill" style="display:flex; align-items:flex-start; justify-content:space-between; gap:0.75rem; padding:0.75rem 0.9rem; cursor:pointer;">
+            <div>
+              <strong>Lançar pontos</strong>
+              <div class="card-muted" style="font-size:0.8rem;">
+                Habilita o envio de pontuações pelos jogadores e a revisão de pontos pendentes.
+              </div>
+            </div>
+            <input type="checkbox" name="enable_scores" ${
+              featureFlags.enableScores ? "checked" : ""
+            } style="width:18px; height:18px; margin-top:0.15rem; accent-color:var(--brand-green);" />
+          </label>
+
+          <div>
+            <button type="submit" class="btn btn-primary btn-sm">${icon("check", 14)} Salvar Feature Flags</button>
+          </div>
+        </form>
+      </div>
+
       <div class="card">
         <div class="card-header">
           <div>
@@ -1456,6 +1525,22 @@ export async function renderAdminPage(container, { currentUser, refreshApp }) {
       </div>
     </div>
   `;
+
+  mount.querySelector("#feature-flags-form")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const f = e.currentTarget;
+    try {
+      await repository.updateClubSettings({
+        enable_player_auth: Boolean(f.enable_player_auth.checked),
+        enable_ranking: Boolean(f.enable_ranking.checked),
+        enable_scores: Boolean(f.enable_scores.checked),
+      });
+      showToast("Feature Flags atualizadas com sucesso!", "success");
+      await refreshApp();
+    } catch (err) {
+      showToast(err.message || "Erro ao salvar Feature Flags.", "error");
+    }
+  });
 
   mount.querySelector("#club-settings-form")?.addEventListener("submit", async (e) => {
     e.preventDefault();

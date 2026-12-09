@@ -1,6 +1,9 @@
 /**
  * Ponto de entrada da aplicação Olímpia BR — Plants on Fire.
- * Inclui tela de Login dedicada (#/login) separando a experiência [Jogador | Admin].
+ * Suporta Feature Flags configuradas no painel Admin:
+ *  - enable_player_auth (Login do jogador com senha)
+ *  - enable_ranking (Ranking e Metas do Clube)
+ *  - enable_scores (Lançar pontos)
  */
 
 import { repository } from "./data/repository.js";
@@ -53,7 +56,7 @@ function parseRoute() {
     case "admin":
       return { navKey: "admin", page: "admin", params: {} };
     default:
-      return { navKey: "home", page: "home", params: {} };
+      return { navKey: "race", page: "race", params: {} };
   }
 }
 
@@ -71,36 +74,76 @@ async function renderApp() {
   setActiveNavRoute(route.navKey);
 
   try {
-    const [players, sessionPlayerId, pendingEntries] = await Promise.all([
-      repository.getPlayers(),
-      repository.getCurrentSessionPlayerId(),
-      repository.getScoreEntries({ status: "pending" }),
-    ]);
+    const [clubSettings, players, sessionPlayerId, pendingEntries, pendingSuggestions] =
+      await Promise.all([
+        repository.getClubSettings(),
+        repository.getPlayers(),
+        repository.getCurrentSessionPlayerId(),
+        repository.getScoreEntries({ status: "pending" }),
+        repository.getDeckSuggestions({ status: "pending" }),
+      ]);
+
+    const featureFlags = {
+      enablePlayerAuth: Boolean(clubSettings.enable_player_auth),
+      enableRanking: Boolean(clubSettings.enable_ranking),
+      enableScores: Boolean(clubSettings.enable_scores),
+    };
 
     const currentUser = sessionPlayerId
       ? players.find((p) => p.id === sessionPlayerId) || null
       : null;
 
-    // Se não há sessão ativa, exibe a tela de Login [Jogador | Admin]
-    if (!currentUser && route.page !== "login") {
+    // Modo visitante livre só vale quando login de jogador está desabilitado
+    let isGuestPlayer = !currentUser && !featureFlags.enablePlayerAuth && repository.isGuestPlayerMode();
+    if (featureFlags.enablePlayerAuth && repository.isGuestPlayerMode()) {
+      repository.setGuestPlayerMode(false);
+      isGuestPlayer = false;
+    }
+
+    const hasAccess = Boolean(currentUser) || isGuestPlayer;
+
+    // Sem sessão e sem modo jogador livre -> tela inicial [Jogador] [Administrador]
+    if (!hasAccess && route.page !== "login") {
       window.location.hash = "#/login";
       route = { navKey: "login", page: "login", params: {} };
     }
 
-    // Se já está logado e acessou #/login, leva direto à tela do seu perfil
-    if (currentUser && route.page === "login") {
-      const dest = isAdmin(currentUser) ? "#/admin" : "#/player";
+    // Se já tem acesso e abriu #/login, leva direto ao painel principal
+    if (hasAccess && route.page === "login") {
+      const dest = isAdmin(currentUser) ? "#/admin" : "#/race";
       window.location.hash = dest;
       return;
     }
 
+    // Proteção de rotas desabilitadas por feature flag
+    if (
+      (route.page === "players" || route.page === "playerDetail" || route.page === "home") &&
+      !featureFlags.enableRanking
+    ) {
+      window.location.hash = isAdmin(currentUser) ? "#/admin" : "#/race";
+      return;
+    }
+    if (route.page === "player" && !featureFlags.enableScores) {
+      window.location.hash = isAdmin(currentUser) ? "#/admin" : "#/race";
+      return;
+    }
+
+    const totalAdminPending =
+      pendingSuggestions.length + (featureFlags.enableScores ? pendingEntries.length : 0);
+
     renderNavigation({
       activeRoute: route.navKey,
       currentUser,
-      pendingCount: pendingEntries.length,
+      isGuestPlayer,
+      featureFlags,
+      pendingCount: totalAdminPending,
       onLogout: async () => {
         await repository.logoutSession();
-        showToast("Você saiu da conta.", "info", 2000);
+        showToast(
+          currentUser ? "Você saiu da conta." : "Voltando à tela inicial.",
+          "info",
+          1800
+        );
         window.location.hash = "#/login";
         await renderApp();
       },
@@ -111,6 +154,8 @@ async function renderApp() {
 
     const pageContext = {
       currentUser,
+      isGuestPlayer,
+      featureFlags,
       params: route.params,
       refreshApp: renderApp,
     };
@@ -120,7 +165,7 @@ async function renderApp() {
       case "login":
         cleanup = await renderLoginPage(mainEl, {
           onLoggedIn: async (mode) => {
-            window.location.hash = mode === "admin" ? "#/admin" : "#/player";
+            window.location.hash = mode === "admin" ? "#/admin" : "#/race";
             await renderApp();
           },
         });
@@ -147,7 +192,7 @@ async function renderApp() {
         cleanup = await renderAdminPage(mainEl, pageContext);
         break;
       default:
-        cleanup = await renderHomePage(mainEl, pageContext);
+        cleanup = await renderRacePage(mainEl, pageContext);
     }
 
     if (typeof cleanup === "function") {

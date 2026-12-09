@@ -8,7 +8,7 @@
 
 import { supabaseAdapter } from "./supabaseAdapter.js";
 // import { mockAdapter } from "./mockAdapter.js";
-import { evaluatePlayerGoals, getWeekStatus } from "../utils/sanitize.js";
+import { evaluatePlayerGoals, getWeekStatus, setBossCatalogCache } from "../utils/sanitize.js";
 import { isAdmin } from "../utils/permissions.js";
 
 // Adaptador ativo: Supabase PostgreSQL real (troque por mockAdapter para testes offline)
@@ -65,6 +65,8 @@ export const repository = {
   clearCache: () => invalidate(),
 
   // ---------------- SESSÃO / AUTENTICAÇÃO ----------------
+  isGuestPlayerMode: () => activeAdapter.isGuestPlayerMode(),
+  setGuestPlayerMode: (enabled) => activeAdapter.setGuestPlayerMode(enabled),
   getCurrentSessionPlayerId: () => activeAdapter.getCurrentSessionPlayerId(),
   setCurrentSessionPlayerId: (id) => activeAdapter.setCurrentSessionPlayerId(id),
   logoutSession: async () => {
@@ -74,6 +76,18 @@ export const repository = {
   },
   verifyAdminPassword: (password) => activeAdapter.verifyAdminPassword(password),
   updateAdminPassword: (newPassword) => activeAdapter.updateAdminPassword(newPassword),
+  setPlayerFirstPassword: async (playerId, password) => {
+    const ok = await activeAdapter.setPlayerFirstPassword(playerId, password);
+    invalidate("players");
+    return ok;
+  },
+  loginPlayerWithPassword: (playerId, password) =>
+    activeAdapter.loginPlayerWithPassword(playerId, password),
+  resetPlayerPassword: async (playerId) => {
+    const saved = await activeAdapter.resetPlayerPassword(playerId);
+    invalidate("players");
+    return saved;
+  },
   requestPlayerEmailOtp: (email) => activeAdapter.requestPlayerEmailOtp(email),
   verifyPlayerEmailOtp: async (payload) => {
     const player = await activeAdapter.verifyPlayerEmailOtp(payload);
@@ -143,7 +157,18 @@ export const repository = {
     return saved;
   },
 
-  // ---------------- SEMANAS & CHEFES ----------------
+  // ---------------- CATÁLOGO DE CHEFES, SEMANAS & CHEFES ----------------
+  getBossCatalog: async () => {
+    const list = await getCached("boss_catalog", () => activeAdapter.getBossCatalog());
+    setBossCatalogCache(list);
+    return list;
+  },
+  upsertBossCatalog: async (data) => {
+    const saved = await activeAdapter.upsertBossCatalog(data);
+    invalidate("boss_catalog");
+    await repository.getBossCatalog();
+    return saved;
+  },
   getWeeks: () => getCached("weeks", () => activeAdapter.getWeeks()),
   upsertWeek: async (week) => {
     const saved = await activeAdapter.upsertWeek(week);
@@ -152,7 +177,7 @@ export const repository = {
   },
   deleteWeek: async (weekId) => {
     const ok = await activeAdapter.deleteWeek(weekId);
-    invalidate("weeks", "bosses", "boss_decks", "score_entries", "deck_votes");
+    invalidate("weeks", "bosses", "boss_decks", "deck_suggestions", "score_entries", "deck_votes");
     return ok;
   },
   getBosses: async (weekId = null) => {
@@ -163,6 +188,30 @@ export const repository = {
     const saved = await activeAdapter.upsertBoss(boss);
     invalidate("bosses");
     return saved;
+  },
+
+  // ---------------- SUGESTÕES DE DECKS ----------------
+  getDeckSuggestions: async (filters = {}) => {
+    const all = await getCached("deck_suggestions", () => activeAdapter.getDeckSuggestions());
+    let list = all;
+    if (filters.bossId) list = list.filter((s) => s.boss_id === filters.bossId);
+    if (filters.status) list = list.filter((s) => s.status === filters.status);
+    return list;
+  },
+  submitDeckSuggestion: async (data) => {
+    const saved = await activeAdapter.submitDeckSuggestion(data);
+    invalidate("deck_suggestions");
+    return saved;
+  },
+  reviewDeckSuggestion: async (suggestionId, status) => {
+    const saved = await activeAdapter.reviewDeckSuggestion(suggestionId, status);
+    invalidate("deck_suggestions", "decks", "boss_decks");
+    return saved;
+  },
+  deleteDeckSuggestion: async (suggestionId) => {
+    const ok = await activeAdapter.deleteDeckSuggestion(suggestionId);
+    invalidate("deck_suggestions");
+    return ok;
   },
 
   // ---------------- DECKS & VÍNCULOS ----------------
@@ -247,27 +296,39 @@ export const repository = {
       clubSettings,
       cardCatalog,
       captains,
+      bossCatalog,
       players,
       playerCards,
       weeks,
       bosses,
       decks,
       bossDecks,
+      deckSuggestions,
       scoreEntries,
       deckVotes,
     ] = await Promise.all([
       this.getClubSettings(),
       this.getCardCatalog(),
       this.getCaptains(),
+      this.getBossCatalog(),
       this.getPlayers(),
       this.getPlayerCards(),
       this.getWeeks(),
       this.getBosses(),
       this.listDecks(),
       this.getBossDecks(),
+      this.getDeckSuggestions(),
       this.getScoreEntries(),
       this.getDeckVotes(),
     ]);
+
+    setBossCatalogCache(bossCatalog);
+
+    const featureFlags = {
+      enablePlayerAuth: Boolean(clubSettings.enable_player_auth),
+      enableRanking: Boolean(clubSettings.enable_ranking),
+      enableScores: Boolean(clubSettings.enable_scores),
+    };
 
     const currentWeek =
       weeks.find((w) => getWeekStatus(w) === "active") ||
@@ -281,6 +342,7 @@ export const repository = {
 
     const approvedEntries = scoreEntries.filter((s) => s.status === "approved");
     const pendingEntries = scoreEntries.filter((s) => s.status === "pending");
+    const pendingDeckSuggestions = deckSuggestions.filter((s) => s.status === "pending");
 
     const generalGoals = {
       goal_1_k: Number(clubSettings.goal_1_k) || 100,
@@ -308,17 +370,13 @@ export const repository = {
         golden_beetle: 0,
       };
 
-      for (const bossKey of Object.keys(bossScores)) {
-        const bObj = bossByKeyCurrent.get(bossKey);
-        if (bObj) {
-          bossScores[bossKey] = latestByPlayerBoss.get(`${player.id}::${bObj.id}`) || 0;
-        }
-      }
-
-      const currentWeekTotalK =
-        Math.round(
-          (bossScores.capn_beetlejuice + bossScores.queen_wasp + bossScores.golden_beetle) * 10
-        ) / 10;
+      let currentWeekTotalK = 0;
+      currentWeekBosses.forEach((bObj) => {
+        const pts = latestByPlayerBoss.get(`${player.id}::${bObj.id}`) || 0;
+        bossScores[bObj.boss_key] = pts;
+        currentWeekTotalK += pts;
+      });
+      currentWeekTotalK = Math.round(currentWeekTotalK * 10) / 10;
 
       let totalAccumulatedK = 0;
       bosses.forEach((b) => {
@@ -345,9 +403,11 @@ export const repository = {
 
     const ctx = {
       clubSettings,
+      featureFlags,
       generalGoals,
       cardCatalog,
       captains,
+      bossCatalog,
       players,
       memberPlayers,
       playerCards,
@@ -356,6 +416,8 @@ export const repository = {
       bosses,
       decks,
       bossDecks,
+      deckSuggestions,
+      pendingDeckSuggestions,
       scoreEntries,
       approvedEntries,
       pendingEntries,

@@ -538,13 +538,31 @@ export function weekStatusBadgeClass(status) {
   }
 }
 
+const _dynamicBossMap = new Map();
+
+export function setBossCatalogCache(list = []) {
+  _dynamicBossMap.clear();
+  if (!Array.isArray(list)) return;
+  list.forEach((b) => {
+    if (!b?.boss_key) return;
+    _dynamicBossMap.set(b.boss_key, {
+      key: b.boss_key,
+      name: b.name || b.boss_key,
+      shortName: b.name || b.boss_key,
+      emblem: b.emblem || "👹",
+      defaultHowToWin: b.default_how_to_win || "",
+    });
+  });
+}
+
 export function bossMeta(bossKey) {
   return (
+    _dynamicBossMap.get(bossKey) ||
     BOSS_DEFINITIONS[bossKey] || {
       key: bossKey,
       name: bossKey,
       shortName: bossKey,
-      emblem: "🐞",
+      emblem: "👹",
     }
   );
 }

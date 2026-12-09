@@ -1,6 +1,6 @@
 /**
  * Cabeçalho de alta fluidez (zero recriação de DOM ao navegar entre abas):
- * - Só reconstroi o HTML do #app-header quando muda login/logout ou tema.
+ * - Só reconstroi o HTML do #app-header quando muda login/logout, feature flags ou tema.
  * - Em trocas de rota, apenas alterna a classe `.is-active` instantaneamente (0ms),
  *   sem recarregar a miniatura do clã nem causar flicker no banner.
  */
@@ -9,19 +9,37 @@ import { escapeHtml } from "../utils/sanitize.js";
 import { isAdmin } from "../utils/permissions.js";
 import { icon } from "./icons.js";
 
-const PLAYER_NAV_ITEMS = [
-  { route: "player", label: "Meu Painel", iconName: "user" },
-  { route: "race", label: "Corrida", iconName: "layers" },
-  { route: "home", label: "Início", iconName: "home" },
-  { route: "players", label: "Ranking", iconName: "users" },
-];
+function buildNavItems({ userIsAdmin, featureFlags }) {
+  const enableRanking = Boolean(featureFlags?.enableRanking);
+  const enableScores = Boolean(featureFlags?.enableScores);
 
-const ADMIN_NAV_ITEMS = [
-  { route: "admin", label: "Admin", iconName: "shield", isAdminTab: true },
-  { route: "cards", label: "Catálogo", iconName: "grid" },
-  { route: "players", label: "Ranking", iconName: "users" },
-  { route: "home", label: "Início", iconName: "home" },
-];
+  if (userIsAdmin) {
+    const items = [
+      { route: "admin", label: "Admin", iconName: "shield", isAdminTab: true },
+      { route: "race", label: "Chefes", iconName: "layers" },
+      { route: "cards", label: "Catálogo", iconName: "grid" },
+    ];
+    if (enableRanking) {
+      items.push({ route: "players", label: "Ranking", iconName: "users" });
+      items.push({ route: "home", label: "Metas", iconName: "home" });
+    }
+    return items;
+  }
+
+  // Navegação do Jogador (visitante ou autenticado)
+  const items = [
+    { route: "race", label: "Chefes & Decks", iconName: "layers" },
+    { route: "cards", label: "Catálogo", iconName: "grid" },
+  ];
+  if (enableScores) {
+    items.push({ route: "player", label: "Lançar Pontos", iconName: "user" });
+  }
+  if (enableRanking) {
+    items.push({ route: "players", label: "Ranking", iconName: "users" });
+    items.push({ route: "home", label: "Metas", iconName: "home" });
+  }
+  return items;
+}
 
 let lastStructKey = null;
 
@@ -42,10 +60,6 @@ export function toggleTheme() {
   return next;
 }
 
-/**
- * Atualiza instantaneamente (síncrono, 0ms) qual aba está ativa no header e na barra mobile,
- * sem tocar no DOM estrutural nem recarregar a imagem do escudo.
- */
 export function setActiveNavRoute(activeRoute) {
   document.querySelectorAll("[data-nav-route]").forEach((el) => {
     const isActive = el.dataset.navRoute === activeRoute;
@@ -68,6 +82,8 @@ function updatePendingBadges(pendingCount) {
 export function renderNavigation({
   activeRoute,
   currentUser,
+  isGuestPlayer = false,
+  featureFlags = {},
   pendingCount = 0,
   onLogout,
   onThemeChanged,
@@ -77,11 +93,15 @@ export function renderNavigation({
   if (!headerEl || !mobileNavEl) return;
 
   const theme = getCurrentTheme();
-  const loggedIn = Boolean(currentUser);
+  const hasAccess = Boolean(currentUser) || Boolean(isGuestPlayer);
   const userIsAdmin = isAdmin(currentUser);
-  const structKey = `${loggedIn}|${userIsAdmin}|${currentUser?.id || ""}|${currentUser?.nickname || ""}|${theme}`;
+  const flagsKey = `${Boolean(featureFlags?.enablePlayerAuth)}:${Boolean(
+    featureFlags?.enableRanking
+  )}:${Boolean(featureFlags?.enableScores)}`;
+  const structKey = `${hasAccess}|${isGuestPlayer}|${userIsAdmin}|${
+    currentUser?.id || ""
+  }|${currentUser?.nickname || ""}|${flagsKey}|${theme}`;
 
-  // Se a estrutura do header não mudou (mesmo usuário e tema), apenas atualiza aba ativa e badge!
   if (lastStructKey === structKey) {
     setActiveNavRoute(activeRoute);
     updatePendingBadges(pendingCount);
@@ -89,9 +109,9 @@ export function renderNavigation({
   }
 
   lastStructKey = structKey;
-  const items = userIsAdmin ? ADMIN_NAV_ITEMS : PLAYER_NAV_ITEMS;
+  const items = buildNavItems({ userIsAdmin, featureFlags });
 
-  const desktopLinksHtml = loggedIn
+  const desktopLinksHtml = hasAccess
     ? items
         .map((item) => {
           const isActive = activeRoute === item.route;
@@ -116,15 +136,16 @@ export function renderNavigation({
         .join("")
     : "";
 
-  const dotClass = !currentUser?.active
-    ? "is-inactive"
-    : userIsAdmin
+  const dotClass = userIsAdmin
     ? "is-admin"
+    : currentUser && !currentUser.active
+    ? "is-inactive"
     : "";
+  const pillLabel = currentUser ? currentUser.nickname : "Jogador";
 
   headerEl.innerHTML = `
     <div class="header-inner">
-      <a href="${loggedIn ? (userIsAdmin ? "#/admin" : "#/player") : "#/login"}" class="brand-link" aria-label="Olímpia BR">
+      <a href="${hasAccess ? (userIsAdmin ? "#/admin" : "#/race") : "#/login"}" class="brand-link" aria-label="Olímpia BR">
         <span class="brand-emblem">
           <img src="./assets/clan-emblem.jpg" alt="Escudo Olímpia BR" decoding="async" />
         </span>
@@ -135,7 +156,7 @@ export function renderNavigation({
       </a>
 
       ${
-        loggedIn
+        hasAccess
           ? `<nav class="desktop-nav" aria-label="Navegação principal">${desktopLinksHtml}</nav>`
           : ""
       }
@@ -152,19 +173,19 @@ export function renderNavigation({
         </button>
 
         ${
-          loggedIn
+          hasAccess
             ? `
           <div class="user-pill-bar">
             <span class="session-dot ${dotClass}" aria-hidden="true"></span>
             <span style="max-width:110px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">
-              ${escapeHtml(currentUser.nickname)}
+              ${escapeHtml(pillLabel)}
             </span>
             <button
               type="button"
               id="btn-logout-session"
               class="btn btn-ghost btn-icon"
               style="min-width:28px; padding:0.25rem;"
-              title="Trocar conta / Sair"
+              title="${currentUser ? "Trocar conta / Sair" : "Voltar à tela inicial / Admin"}"
               aria-label="Sair"
             >
               ${icon("logout", 14)}
@@ -177,7 +198,7 @@ export function renderNavigation({
     </div>
   `;
 
-  if (!loggedIn) {
+  if (!hasAccess) {
     mobileNavEl.style.display = "none";
     mobileNavEl.innerHTML = "";
   } else {

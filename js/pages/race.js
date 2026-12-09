@@ -19,12 +19,23 @@ import {
 } from "../utils/sanitize.js";
 import { canVoteInWeek, isAdmin } from "../utils/permissions.js";
 import { renderDeckNineRow } from "../components/cardChip.js";
+import { openDeckBuilderModal } from "../components/deckBuilderModal.js";
 import { showToast } from "../components/toast.js";
 import { icon } from "../components/icons.js";
 
 export async function renderRacePage(container, { currentUser, params, refreshApp }) {
   const ctx = await repository.getDashboardContext();
-  const { weeks, bosses, decks, bossDecks, deckVotes, cardCatalog, currentWeek } = ctx;
+  const {
+    weeks,
+    bosses,
+    decks,
+    bossDecks,
+    deckVotes,
+    deckSuggestions,
+    cardCatalog,
+    currentWeek,
+    featureFlags,
+  } = ctx;
 
   if (weeks.length === 0) {
     container.innerHTML = `
@@ -39,7 +50,7 @@ export async function renderRacePage(container, { currentUser, params, refreshAp
   }
 
   let selectedWeekId = currentWeek ? currentWeek.id : weeks[0].id;
-  let selectedBossKey = params?.bossKey || "capn_beetlejuice";
+  let selectedBossIdOrKey = params?.bossKey || null;
   let selectedTier = "all";
   let timerId = null;
 
@@ -64,8 +75,18 @@ export async function renderRacePage(container, { currentUser, params, refreshAp
       .sort((a, b) => a.order - b.order);
 
     const activeBoss =
-      weekBosses.find((b) => b.boss_key === selectedBossKey) || weekBosses[0] || null;
-    if (activeBoss) selectedBossKey = activeBoss.boss_key;
+      weekBosses.find(
+        (b) => b.id === selectedBossIdOrKey || b.boss_key === selectedBossIdOrKey
+      ) ||
+      weekBosses[0] ||
+      null;
+    if (activeBoss) selectedBossIdOrKey = activeBoss.id;
+
+    const pendingSuggestionsForBoss = activeBoss
+      ? (deckSuggestions || []).filter(
+          (s) => s.boss_id === activeBoss.id && s.status === "pending"
+        )
+      : [];
 
     const linkedDecks = activeBoss
       ? bossDecks
@@ -133,7 +154,7 @@ export async function renderRacePage(container, { currentUser, params, refreshAp
           }
         </div>
 
-        <!-- 3 Abas de Chefe -->
+        <!-- 3 Abas de Chefe (Fase 1, Fase 2, Fase 3) -->
         <div class="tabs" role="tablist" aria-label="Chefes da semana">
           ${weekBosses
             .map((b) => {
@@ -145,8 +166,9 @@ export async function renderRacePage(container, { currentUser, params, refreshAp
                 role="tab"
                 aria-selected="${isSelected ? "true" : "false"}"
                 class="tab-btn ${isSelected ? "is-active" : ""}"
-                data-boss-tab="${escapeHtml(b.boss_key)}"
+                data-boss-tab="${escapeHtml(b.id)}"
               >
+                <span class="badge badge-neutral mono" style="font-size:0.68rem;">F${b.order}</span>
                 <span aria-hidden="true">${m.emblem}</span>
                 <span>${escapeHtml(m.name)}</span>
               </button>
@@ -161,16 +183,30 @@ export async function renderRacePage(container, { currentUser, params, refreshAp
           <div class="card card-hero">
             <div class="card-header" style="margin-bottom:0.65rem;">
               <div>
-                <span class="badge badge-fire" style="margin-bottom:0.3rem;">Modificador da Semana</span>
+                <div style="display:flex; flex-wrap:wrap; align-items:center; gap:0.4rem; margin-bottom:0.3rem;">
+                  <span class="badge badge-neutral">Fase ${activeBoss.order}</span>
+                  <span class="badge badge-fire">Modificador da Semana</span>
+                </div>
                 <h2 style="font-size:1.28rem;">${activeMeta.emblem} ${escapeHtml(
                 activeMeta.name
               )} — ${escapeHtml(activeBoss.modifier_name)}</h2>
               </div>
-              ${
-                userIsAdmin
-                  ? `<a href="#/admin" class="btn btn-secondary btn-sm">Gerenciar no Admin</a>`
-                  : `<a href="#/player" class="btn btn-primary btn-sm">Enviar pontuação</a>`
-              }
+              <div class="btn-group">
+                ${
+                  userIsAdmin
+                    ? `<a href="#/admin" class="btn btn-secondary btn-sm">Gerenciar no Admin</a>`
+                    : `
+                  <button type="button" class="btn btn-primary btn-sm" id="btn-suggest-deck-hero">
+                    ${icon("plus", 14)} Sugerir Deck
+                  </button>
+                  ${
+                    featureFlags?.enableScores
+                      ? `<a href="#/player" class="btn btn-secondary btn-sm">Enviar pontuação</a>`
+                      : ""
+                  }
+                `
+                }
+              </div>
             </div>
 
             <div class="modifier-box" style="margin-bottom:0.8rem;">
@@ -196,9 +232,17 @@ export async function renderRacePage(container, { currentUser, params, refreshAp
             <div class="card-header">
               <div>
                 <h3 class="card-title">Decks Recomendados (${filteredDecks.length})</h3>
-                <p class="card-muted">${totalVotes} voto${
-              totalVotes === 1 ? "" : "s"
-            } neste chefe · 3 custo 3 · 3 custo 5 · 3 custo 8</p>
+                <p class="card-muted">
+                  3 custo 3 · 3 custo 5 · 3 custo 8
+                  ${totalVotes > 0 ? ` · ${totalVotes} voto${totalVotes === 1 ? "" : "s"}` : ""}
+                  ${
+                    pendingSuggestionsForBoss.length > 0
+                      ? ` · ${pendingSuggestionsForBoss.length} sugestão${
+                          pendingSuggestionsForBoss.length === 1 ? "" : "ões"
+                        } em análise`
+                      : ""
+                  }
+                </p>
               </div>
 
               ${
@@ -238,7 +282,10 @@ export async function renderRacePage(container, { currentUser, params, refreshAp
                         "plus",
                         14
                       )} Montar deck no Admin</a>`
-                    : `<span class="card-muted" style="font-size:0.82rem;">A liderança está montando os decks recomendados desta semana.</span>`
+                    : `<button type="button" class="btn btn-primary btn-sm" id="btn-suggest-deck-empty">${icon(
+                        "plus",
+                        14
+                      )} Sugerir primeiro deck para este chefe</button>`
                 }
               </div>
             `
@@ -338,10 +385,33 @@ export async function renderRacePage(container, { currentUser, params, refreshAp
 
     container.querySelectorAll("[data-boss-tab]").forEach((btn) => {
       btn.addEventListener("click", () => {
-        selectedBossKey = btn.dataset.bossTab;
+        selectedBossIdOrKey = btn.dataset.bossTab;
         renderView();
       });
     });
+
+    function triggerSuggestDeck() {
+      if (!activeBoss) return;
+      openDeckBuilderModal({
+        mode: "suggestion",
+        cardCatalog,
+        weekBosses,
+        defaultBossId: activeBoss.id,
+        defaultAuthor: currentUser?.nickname || "",
+        onSubmit: async (payload) => {
+          await repository.submitDeckSuggestion(payload);
+          showToast(
+            "Sugestão de deck enviada! Assim que o Admin aprovar, aparecerá nos decks recomendados.",
+            "success",
+            4500
+          );
+          await refreshApp();
+        },
+      });
+    }
+
+    container.querySelector("#btn-suggest-deck-hero")?.addEventListener("click", triggerSuggestDeck);
+    container.querySelector("#btn-suggest-deck-empty")?.addEventListener("click", triggerSuggestDeck);
 
     container.querySelectorAll("[data-tier-filter]").forEach((btn) => {
       btn.addEventListener("click", () => {

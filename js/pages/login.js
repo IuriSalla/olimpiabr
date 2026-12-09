@@ -1,447 +1,447 @@
 /**
- * Tela de Login limpa [Jogador | Admin].
- * - Jogador:
- *   1) Escolhe seu perfil e clica em "Entrar como Jogador".
- *   2) Se for o 1º acesso (sem e-mail vinculado), informa e confirma seu e-mail padrão.
- *   3) Recebe um código OTP no e-mail e digita o código/PIN para liberar a conta.
- * - Admin: conta administrativa protegida por senha.
+ * Tela Inicial / Acesso — Olímpia BR (100% Português BR).
+ *
+ * Comportamento guiado pela feature flag `enable_player_auth`:
+ * - DESABILITADA (padrão): exibe dois botões diretos [Jogador] e [Administrador].
+ *   Clicar em [Jogador] acessa imediatamente os Bosses da Semana e Decks (sem login).
+ *   Clicar em [Administrador] abre o login de Admin (usuário padrão + senha).
+ * - HABILITADA: [Jogador] exige escolha do perfil + senha definida no 1º acesso
+ *   (Admin pode limpar a senha do jogador no painel para ele redefinir).
  */
 
 import { repository } from "../data/repository.js";
+import { escapeHtml } from "../utils/sanitize.js";
 import { isAdmin } from "../utils/permissions.js";
-import { escapeHtml, isValidEmail, maskEmail } from "../utils/sanitize.js";
 import { showToast } from "../components/toast.js";
 import { icon } from "../components/icons.js";
 
-let loginTab = "player";
-
 export async function renderLoginPage(container, { onLoggedIn }) {
-  const players = await repository.getPlayers();
-  const activeAdmins = players.filter((p) => isAdmin(p));
-  const activeMembers = players.filter((p) => !isAdmin(p) && p.active);
+  const [players, settings] = await Promise.all([
+    repository.getPlayers(),
+    repository.getClubSettings(),
+  ]);
 
-  // Estado do fluxo de login do jogador: 'select' | 'setup_email' | 'verify_code'
+  const enablePlayerAuth = Boolean(settings.enable_player_auth);
+  const memberPlayers = players.filter((p) => !isAdmin(p) && p.active);
+  const adminPlayers = players.filter((p) => isAdmin(p) && p.active);
+  const defaultAdmin = adminPlayers[0] || null;
+
+  // 'choice' (modo livre: [Jogador] | [Administrador]), 'player' (quando auth ativa), 'admin'
+  let activeMode = enablePlayerAuth ? "player" : "choice";
+  // Fluxo interno quando enable_player_auth = true: 'select' | 'first_password' | 'enter_password'
   let playerStep = "select";
-  let selectedPlayer = activeMembers[0] || null;
-  let pendingEmail = "";
-  let isFirstAccess = false;
-  let resendCooldown = 0;
-  let cooldownTimer = null;
+  let selectedPlayerId = memberPlayers[0]?.id || "";
+  let isBusy = false;
 
-  function clearCooldown() {
-    if (cooldownTimer) {
-      clearInterval(cooldownTimer);
-      cooldownTimer = null;
-    }
+  function getSelectedPlayer() {
+    return memberPlayers.find((p) => p.id === selectedPlayerId) || null;
   }
 
-  function startResendCooldown(seconds = 60) {
-    clearCooldown();
-    resendCooldown = seconds;
-    cooldownTimer = setInterval(() => {
-      resendCooldown = Math.max(0, resendCooldown - 1);
-      const btn = container.querySelector("#btn-resend-otp");
-      if (btn) {
-        btn.disabled = resendCooldown > 0;
-        btn.textContent =
-          resendCooldown > 0 ? `Reenviar código (${resendCooldown}s)` : "Reenviar código";
-      }
-      if (resendCooldown <= 0) clearCooldown();
-    }, 1000);
-  }
-
-  function renderPlayerContent() {
-    if (activeMembers.length === 0) {
-      return `<div class="empty-state" style="padding:1rem 0;">Nenhum jogador cadastrado ainda. Peça ao administrador para cadastrar seu perfil.</div>`;
-    }
-
-    if (playerStep === "setup_email" && selectedPlayer) {
-      return `
-        <form id="player-email-setup-form" class="form-grid">
-          <div class="rank-item" style="justify-content:space-between;">
-            <div>
-              <strong>${escapeHtml(selectedPlayer.nickname)}</strong>
-              <div class="card-muted" style="font-size:0.74rem;">Primeiro acesso · vincule seu e-mail</div>
-            </div>
-            <button type="button" class="btn btn-ghost btn-sm" id="btn-back-select">Trocar</button>
-          </div>
-
-          <div class="field">
-            <label for="setup-email">Seu e-mail padrão *</label>
-            <input
-              id="setup-email"
-              name="email"
-              type="email"
-              required
-              autocomplete="email"
-              class="input"
-              placeholder="voce@email.com"
-            />
-          </div>
-
-          <div class="field">
-            <label for="setup-email-confirm">Confirme seu e-mail *</label>
-            <input
-              id="setup-email-confirm"
-              name="email_confirm"
-              type="email"
-              required
-              autocomplete="email"
-              class="input"
-              placeholder="Repita seu e-mail"
-            />
-            <span class="field-hint">Este e-mail será usado para receber seu código de acesso sempre que precisar entrar.</span>
-          </div>
-
-          <button type="submit" class="btn btn-primary" id="btn-send-first-otp" style="width:100%;">
-            Enviar código para meu e-mail
-          </button>
-        </form>
-      `;
-    }
-
-    if (playerStep === "verify_code" && selectedPlayer) {
-      return `
-        <form id="player-otp-verify-form" class="form-grid">
-          <div class="rank-item" style="justify-content:space-between;">
-            <div>
-              <strong>${escapeHtml(selectedPlayer.nickname)}</strong>
-              <div class="card-muted" style="font-size:0.74rem;">
-                Código enviado para <strong>${escapeHtml(maskEmail(pendingEmail))}</strong>
-              </div>
-            </div>
-            <button type="button" class="btn btn-ghost btn-sm" id="btn-back-select">Voltar</button>
-          </div>
-
-          <div class="field">
-            <label for="otp-code-input">Código / PIN recebido no e-mail *</label>
-            <input
-              id="otp-code-input"
-              name="code"
-              type="text"
-              inputmode="numeric"
-              autocomplete="one-time-code"
-              maxlength="8"
-              required
-              class="input mono"
-              style="text-align:center; font-size:1.3rem; letter-spacing:0.25em; font-weight:700;"
-              placeholder="000000"
-            />
-            <span class="field-hint">
-              ${
-                isFirstAccess
-                  ? "Verifique sua caixa de entrada ou spam. Ao confirmar, este e-mail ficará vinculado à sua conta."
-                  : "Verifique sua caixa de entrada ou spam para pegar o código de acesso."
-              }
-            </span>
-          </div>
-
-          <button type="submit" class="btn btn-green" id="btn-confirm-otp" style="width:100%;">
-            Confirmar código e entrar
-          </button>
-
-          <button
-            type="button"
-            class="btn btn-ghost btn-sm"
-            id="btn-resend-otp"
-            ${resendCooldown > 0 ? "disabled" : ""}
-            style="width:100%;"
-          >
-            ${resendCooldown > 0 ? `Reenviar código (${resendCooldown}s)` : "Reenviar código"}
-          </button>
-        </form>
-      `;
-    }
-
-    // Passo padrão: escolher perfil
+  function renderAdminFormHtml() {
     return `
-      <form id="player-select-form" class="form-grid">
+      <form id="login-admin-form" class="form-grid">
+        <div class="alert alert-info" style="font-size:0.82rem;">
+          ${icon("shield", 15)}
+          <span>Acesso exclusivo da administração para gerenciar chefes, decks, aprovações e configurações.</span>
+        </div>
+
         <div class="field">
-          <label for="login-player-select">Escolha seu perfil</label>
-          <select id="login-player-select" name="player_id" class="select">
-            ${activeMembers
-              .map(
-                (m) => `
-              <option value="${escapeHtml(m.id)}" ${
-                  selectedPlayer && m.id === selectedPlayer.id ? "selected" : ""
-                }>${escapeHtml(m.nickname)}${m.email ? "" : " (1º acesso)"}</option>
-            `
-              )
-              .join("")}
+          <label for="login-admin-select">Administrador</label>
+          <select id="login-admin-select" name="player_id" class="select" required>
+            ${
+              adminPlayers.length === 0
+                ? `<option value="">Nenhum administrador ativo</option>`
+                : adminPlayers
+                    .map(
+                      (p) => `
+                  <option value="${escapeHtml(p.id)}" ${
+                        defaultAdmin && p.id === defaultAdmin.id ? "selected" : ""
+                      }>
+                    ${escapeHtml(p.nickname)} · Administrador do painel
+                  </option>
+                `
+                    )
+                    .join("")
+            }
           </select>
         </div>
 
-        <button type="submit" class="btn btn-primary" id="btn-player-continue" style="width:100%;">
-          Entrar como Jogador
+        <div class="field">
+          <label for="login-admin-pass">Senha de administrador</label>
+          <input
+            id="login-admin-pass"
+            name="password"
+            type="password"
+            class="input"
+            required
+            autocomplete="current-password"
+            placeholder="Digite a senha de admin…"
+          />
+        </div>
+
+        <button type="submit" class="btn btn-primary" style="width:100%;" ${
+          adminPlayers.length === 0 ? "disabled" : ""
+        }>
+          ${icon("lock", 15)} Entrar como Administrador
         </button>
+
+        ${
+          !enablePlayerAuth
+            ? `
+          <button type="button" class="btn btn-ghost btn-sm" id="btn-back-choice" style="width:100%;">
+            ${icon("arrowLeft", 14)} Voltar
+          </button>
+        `
+            : ""
+        }
       </form>
     `;
   }
 
-  function render() {
-    container.innerHTML = `
-      <section class="login-shell">
-        <div class="login-card">
-          <div class="login-brand">
-            <div class="clan-emblem-lg">
-              <img src="./assets/clan-emblem.jpg" alt="Escudo do clã Olímpia BR" />
-            </div>
-            <h1 style="font-size:1.45rem;">Olímpia BR</h1>
-            <p class="card-muted">Corrida do Clube · Plants on Fire</p>
+  function renderPlayerAuthFlowHtml() {
+    const selPlayer = getSelectedPlayer();
+
+    if (playerStep === "first_password" && selPlayer) {
+      return `
+        <form id="login-player-first-pass-form" class="form-grid">
+          <div class="alert alert-info" style="font-size:0.82rem;">
+            ${icon("lock", 15)}
+            <span>
+              <strong>Primeiro acesso de ${escapeHtml(selPlayer.nickname)}:</strong>
+              defina sua senha pessoal para proteger sua conta no clube.
+            </span>
           </div>
 
-          <div class="login-mode-tabs" role="tablist" aria-label="Tipo de acesso">
-            <button
-              type="button"
-              role="tab"
-              aria-selected="${loginTab === "player" ? "true" : "false"}"
-              class="login-mode-btn ${loginTab === "player" ? "is-active" : ""}"
-              data-login-tab="player"
-            >
-              Jogador
+          <div class="field">
+            <label for="login-new-pass">Criar senha (mínimo 4 caracteres)</label>
+            <input
+              id="login-new-pass"
+              name="password"
+              type="password"
+              minlength="4"
+              class="input"
+              required
+              autocomplete="new-password"
+              placeholder="Digite sua nova senha…"
+            />
+          </div>
+
+          <div class="field">
+            <label for="login-new-pass-confirm">Confirmar senha</label>
+            <input
+              id="login-new-pass-confirm"
+              name="password_confirm"
+              type="password"
+              minlength="4"
+              class="input"
+              required
+              autocomplete="new-password"
+              placeholder="Repita sua senha…"
+            />
+          </div>
+
+          <div style="display:flex; flex-direction:column; gap:0.5rem;">
+            <button type="submit" class="btn btn-primary" style="width:100%;" ${isBusy ? "disabled" : ""}>
+              ${icon("check", 15)} ${isBusy ? "Salvando senha…" : "Definir senha e entrar"}
             </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected="${loginTab === "admin" ? "true" : "false"}"
-              class="login-mode-btn ${loginTab === "admin" ? "is-active" : ""}"
-              data-login-tab="admin"
-            >
-              Admin
+            <button type="button" class="btn btn-ghost btn-sm" id="btn-player-back" style="width:100%;">
+              ${icon("arrowLeft", 14)} Trocar jogador
             </button>
+          </div>
+        </form>
+      `;
+    }
+
+    if (playerStep === "enter_password" && selPlayer) {
+      return `
+        <form id="login-player-pass-form" class="form-grid">
+          <div class="alert alert-info" style="font-size:0.82rem;">
+            ${icon("user", 15)}
+            <span>
+              Entrando como <strong>${escapeHtml(selPlayer.nickname)}</strong>. Informe sua senha de acesso.
+            </span>
+          </div>
+
+          <div class="field">
+            <label for="login-player-pass">Sua senha</label>
+            <input
+              id="login-player-pass"
+              name="password"
+              type="password"
+              class="input"
+              required
+              autocomplete="current-password"
+              placeholder="Digite sua senha…"
+            />
+            <span class="field-hint">Esqueceu sua senha? Peça ao Administrador para limpar sua senha no painel.</span>
+          </div>
+
+          <div style="display:flex; flex-direction:column; gap:0.5rem;">
+            <button type="submit" class="btn btn-primary" style="width:100%;" ${isBusy ? "disabled" : ""}>
+              ${icon("lock", 15)} ${isBusy ? "Verificando…" : "Entrar como Jogador"}
+            </button>
+            <button type="button" class="btn btn-ghost btn-sm" id="btn-player-back" style="width:100%;">
+              ${icon("arrowLeft", 14)} Trocar jogador
+            </button>
+          </div>
+        </form>
+      `;
+    }
+
+    return `
+      <form id="login-player-select-form" class="form-grid">
+        <div class="field">
+          <label for="login-player-select">Selecione seu perfil</label>
+          <select id="login-player-select" name="player_id" class="select" required>
+            ${
+              memberPlayers.length === 0
+                ? `<option value="">Nenhum jogador cadastrado ainda</option>`
+                : memberPlayers
+                    .map(
+                      (p) => `
+                  <option value="${escapeHtml(p.id)}" ${
+                        p.id === selectedPlayerId ? "selected" : ""
+                      }>
+                    ${escapeHtml(p.nickname)}${p.has_password ? "" : " (1º acesso)"}
+                  </option>
+                `
+                    )
+                    .join("")
+            }
+          </select>
+        </div>
+
+        <button
+          type="submit"
+          class="btn btn-primary"
+          style="width:100%;"
+          ${memberPlayers.length === 0 ? "disabled" : ""}
+        >
+          ${icon("arrowRight", 15)} Continuar
+        </button>
+
+        ${
+          memberPlayers.length === 0
+            ? `<p class="card-muted" style="font-size:0.8rem; text-align:center;">
+                 Peça à liderança para cadastrar seu perfil na aba Admin → Jogadores.
+               </p>`
+            : ""
+        }
+      </form>
+    `;
+  }
+
+  function renderView() {
+    container.innerHTML = `
+      <div class="login-shell">
+        <section class="login-card">
+          <div class="login-brand">
+            <div class="clan-emblem-lg">
+              <img src="./assets/clan-emblem.jpg" alt="Escudo Olímpia BR" />
+            </div>
+            <div>
+              <h1 style="font-size:1.45rem; letter-spacing:-0.02em;">${escapeHtml(
+                settings.club_name
+              )}</h1>
+              <p class="card-muted" style="font-size:0.84rem; margin-top:0.15rem;">
+                Guerra de Clubes · Bosses da Semana & Decks
+              </p>
+            </div>
           </div>
 
           ${
-            loginTab === "player"
-              ? renderPlayerContent()
-              : `
-            <form id="admin-login-form" class="form-grid">
-              ${
-                activeAdmins.length > 1
-                  ? `
-                <div class="field">
-                  <label for="login-admin-select">Conta administrativa</label>
-                  <select id="login-admin-select" name="admin_id" class="select">
-                    ${activeAdmins
-                      .map(
-                        (a) =>
-                          `<option value="${escapeHtml(a.id)}">${escapeHtml(a.nickname)}</option>`
-                      )
-                      .join("")}
-                  </select>
-                </div>
-              `
-                  : activeAdmins.length === 1
-                  ? `
-                <input type="hidden" name="admin_id" value="${escapeHtml(activeAdmins[0].id)}" />
-                <div class="rank-item" style="justify-content:flex-start; gap:0.6rem;">
-                  ${icon("shield", 16)}
-                  <div>
-                    <strong>${escapeHtml(activeAdmins[0].nickname)}</strong>
-                    <div class="card-muted" style="font-size:0.74rem;">Administrador do painel</div>
-                  </div>
-                </div>
-              `
-                  : `<div class="alert alert-danger">Nenhum administrador ativo cadastrado.</div>`
-              }
-
-              <div class="field">
-                <label for="login-admin-password">Senha de Admin</label>
-                <input
-                  id="login-admin-password"
-                  name="password"
-                  type="password"
-                  required
-                  autocomplete="current-password"
-                  class="input"
-                  placeholder="Digite a senha de admin…"
-                />
-              </div>
-
-              <button type="submit" class="btn btn-primary" style="width:100%;" ${
-                activeAdmins.length === 0 ? "disabled" : ""
-              }>
-                Entrar como Admin
+            !enablePlayerAuth && activeMode === "choice"
+              ? `
+            <div style="display:flex; flex-direction:column; gap:0.75rem;">
+              <p class="card-muted" style="font-size:0.85rem; text-align:center;">
+                Escolha como deseja acessar o painel do clube:
+              </p>
+              <button
+                type="button"
+                id="btn-enter-guest-player"
+                class="btn btn-primary"
+                style="width:100%; padding:0.9rem 1.1rem; font-size:0.98rem;"
+              >
+                ${icon("user", 18)} Jogador
               </button>
-            </form>
+              <button
+                type="button"
+                id="btn-open-admin-login"
+                class="btn btn-secondary"
+                style="width:100%; padding:0.85rem 1.1rem; font-size:0.94rem;"
+              >
+                ${icon("shield", 17)} Administrador
+              </button>
+              <p class="card-muted" style="font-size:0.76rem; text-align:center; margin-top:0.15rem;">
+                Jogadores acessam direto os chefes da semana (Fases 1, 2 e 3), decks recomendados, catálogo e sugestões de decks.
+              </p>
+            </div>
+          `
+              : !enablePlayerAuth && activeMode === "admin"
+              ? renderAdminFormHtml()
+              : `
+            <div class="role-switch" role="tablist" aria-label="Tipo de acesso">
+              <button
+                type="button"
+                role="tab"
+                class="role-switch-btn ${activeMode === "player" ? "is-active" : ""}"
+                aria-selected="${activeMode === "player" ? "true" : "false"}"
+                data-login-mode="player"
+              >
+                ${icon("user", 15)} Jogador
+              </button>
+              <button
+                type="button"
+                role="tab"
+                class="role-switch-btn ${activeMode === "admin" ? "is-active" : ""}"
+                aria-selected="${activeMode === "admin" ? "true" : "false"}"
+                data-login-mode="admin"
+              >
+                ${icon("shield", 15)} Administrador
+              </button>
+            </div>
+
+            ${activeMode === "player" ? renderPlayerAuthFlowHtml() : renderAdminFormHtml()}
           `
           }
-        </div>
-      </section>
+        </section>
+      </div>
     `;
 
-    container.querySelectorAll("[data-login-tab]").forEach((btn) => {
+    // Modo livre (enable_player_auth = false): botões diretos [Jogador] e [Administrador]
+    container.querySelector("#btn-enter-guest-player")?.addEventListener("click", async () => {
+      repository.setGuestPlayerMode(true);
+      await onLoggedIn("guest");
+    });
+
+    container.querySelector("#btn-open-admin-login")?.addEventListener("click", () => {
+      activeMode = "admin";
+      renderView();
+      container.querySelector("#login-admin-pass")?.focus();
+    });
+
+    container.querySelector("#btn-back-choice")?.addEventListener("click", () => {
+      activeMode = "choice";
+      renderView();
+    });
+
+    // Alternância [Jogador | Administrador] quando enable_player_auth = true
+    container.querySelectorAll("[data-login-mode]").forEach((btn) => {
       btn.addEventListener("click", () => {
-        loginTab = btn.dataset.loginTab;
+        activeMode = btn.dataset.loginMode;
         playerStep = "select";
-        clearCooldown();
-        render();
+        renderView();
       });
     });
 
-    container.querySelector("#btn-back-select")?.addEventListener("click", () => {
+    container.querySelector("#btn-player-back")?.addEventListener("click", () => {
       playerStep = "select";
-      pendingEmail = "";
-      clearCooldown();
-      render();
+      renderView();
     });
 
-    // Passo 1: Escolher perfil -> se não tem e-mail, pede e-mail; se já tem, envia código OTP
-    container.querySelector("#player-select-form")?.addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const targetId = e.currentTarget.player_id?.value;
-      const found = activeMembers.find((m) => m.id === targetId);
-      if (!found) return;
-      selectedPlayer = found;
+    container.querySelector("#login-player-select")?.addEventListener("change", (e) => {
+      selectedPlayerId = e.target.value;
+    });
 
-      if (!found.email) {
-        isFirstAccess = true;
-        playerStep = "setup_email";
-        render();
-        container.querySelector("#setup-email")?.focus();
-        return;
-      }
-
-      const btn = container.querySelector("#btn-player-continue");
-      if (btn) {
-        btn.disabled = true;
-        btn.textContent = "Enviando código…";
-      }
-
-      try {
-        await repository.requestPlayerEmailOtp(found.email);
-        isFirstAccess = false;
-        pendingEmail = found.email;
-        playerStep = "verify_code";
-        startResendCooldown(60);
-        showToast(`Código enviado para ${maskEmail(found.email)}!`, "success");
-        render();
-        container.querySelector("#otp-code-input")?.focus();
-      } catch (err) {
-        showToast(err.message || "Não foi possível enviar o código.", "error");
-        if (btn) {
-          btn.disabled = false;
-          btn.textContent = "Entrar como Jogador";
+    // Etapa 1 (auth ativa): escolheu jogador
+    container
+      .querySelector("#login-player-select-form")
+      ?.addEventListener("submit", (e) => {
+        e.preventDefault();
+        selectedPlayerId = e.currentTarget.player_id.value;
+        const player = getSelectedPlayer();
+        if (!player) {
+          showToast("Selecione um perfil de jogador.", "warning");
+          return;
         }
-      }
-    });
+        playerStep = player.has_password ? "enter_password" : "first_password";
+        renderView();
+        container
+          .querySelector(player.has_password ? "#login-player-pass" : "#login-new-pass")
+          ?.focus();
+      });
 
-    // Passo 2 (1º acesso): Informar e confirmar e-mail -> envia OTP
-    container.querySelector("#player-email-setup-form")?.addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const f = e.currentTarget;
-      const email1 = f.email.value.trim().toLowerCase();
-      const email2 = f.email_confirm.value.trim().toLowerCase();
-
-      if (!isValidEmail(email1)) {
-        showToast("Digite um endereço de e-mail válido.", "error");
-        f.email.focus();
-        return;
-      }
-      if (email1 !== email2) {
-        showToast("Os dois e-mails digitados não são iguais.", "error");
-        f.email_confirm.focus();
-        return;
-      }
-
-      const duplicate = players.find(
-        (p) => p.id !== selectedPlayer.id && p.email && p.email.toLowerCase() === email1
-      );
-      if (duplicate) {
-        showToast("Este e-mail já está em uso por outro jogador do clube.", "error");
-        return;
-      }
-
-      const btn = container.querySelector("#btn-send-first-otp");
-      if (btn) {
-        btn.disabled = true;
-        btn.textContent = "Enviando código…";
-      }
-
-      try {
-        await repository.requestPlayerEmailOtp(email1);
-        pendingEmail = email1;
-        playerStep = "verify_code";
-        startResendCooldown(60);
-        showToast(`Código enviado para ${maskEmail(email1)}!`, "success");
-        render();
-        container.querySelector("#otp-code-input")?.focus();
-      } catch (err) {
-        showToast(err.message || "Falha ao enviar código de verificação.", "error");
-        if (btn) {
-          btn.disabled = false;
-          btn.textContent = "Enviar código para meu e-mail";
+    // Etapa 2a: 1º acesso -> definir senha
+    container
+      .querySelector("#login-player-first-pass-form")
+      ?.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const player = getSelectedPlayer();
+        if (!player || isBusy) return;
+        const pass = e.currentTarget.password.value.trim();
+        const confirm = e.currentTarget.password_confirm.value.trim();
+        if (pass.length < 4) {
+          showToast("A senha precisa ter pelo menos 4 caracteres.", "error");
+          return;
         }
-      }
-    });
-
-    // Passo 3: Validar código OTP -> autentica e vincula o e-mail ao jogador
-    container.querySelector("#player-otp-verify-form")?.addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const code = e.currentTarget.code.value.trim();
-      const btn = container.querySelector("#btn-confirm-otp");
-      if (btn) {
-        btn.disabled = true;
-        btn.textContent = "Validando código…";
-      }
-
-      try {
-        await repository.verifyPlayerEmailOtp({
-          playerId: selectedPlayer.id,
-          email: pendingEmail,
-          code,
-        });
-        clearCooldown();
-        showToast(`Bem-vindo, ${selectedPlayer.nickname}!`, "success", 2400);
-        await onLoggedIn("player");
-      } catch (err) {
-        showToast(err.message || "Código inválido ou expirado.", "error");
-        if (btn) {
-          btn.disabled = false;
-          btn.textContent = "Confirmar código e entrar";
+        if (pass !== confirm) {
+          showToast("As duas senhas não coincidem.", "error");
+          return;
         }
-      }
-    });
+        try {
+          isBusy = true;
+          renderView();
+          await repository.setPlayerFirstPassword(player.id, pass);
+          showToast(`Senha criada! Bem-vindo, ${player.nickname}!`, "success");
+          await onLoggedIn("player");
+        } catch (err) {
+          showToast(err.message || "Erro ao definir senha.", "error");
+          isBusy = false;
+          renderView();
+        }
+      });
 
-    container.querySelector("#btn-resend-otp")?.addEventListener("click", async () => {
-      if (resendCooldown > 0 || !pendingEmail) return;
-      try {
-        await repository.requestPlayerEmailOtp(pendingEmail);
-        startResendCooldown(60);
-        showToast(`Novo código enviado para ${maskEmail(pendingEmail)}!`, "info");
-      } catch (err) {
-        showToast(err.message || "Aguarde antes de reenviar.", "error");
-      }
-    });
+    // Etapa 2b: login com senha existente
+    container
+      .querySelector("#login-player-pass-form")
+      ?.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const player = getSelectedPlayer();
+        if (!player || isBusy) return;
+        const pass = e.currentTarget.password.value;
+        try {
+          isBusy = true;
+          renderView();
+          const ok = await repository.loginPlayerWithPassword(player.id, pass);
+          if (!ok) {
+            showToast("Senha incorreta. Tente novamente.", "error");
+            isBusy = false;
+            renderView();
+            container.querySelector("#login-player-pass")?.focus();
+            return;
+          }
+          showToast(`Bem-vindo, ${player.nickname}!`, "success");
+          await onLoggedIn("player");
+        } catch (err) {
+          showToast(err.message || "Erro ao entrar.", "error");
+          isBusy = false;
+          renderView();
+        }
+      });
 
-    // Login Admin (senha)
-    container.querySelector("#admin-login-form")?.addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const f = e.currentTarget;
-      const adminId = f.admin_id?.value;
-      const password = f.password?.value || "";
-      if (!adminId) return;
+    // Login de Administrador (mantém usuário padrão e senha existente)
+    container
+      .querySelector("#login-admin-form")
+      ?.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const f = e.currentTarget;
+        const adminId = f.player_id.value;
+        const pass = f.password.value;
+        if (!adminId) return;
 
-      try {
-        const ok = await repository.verifyAdminPassword(password);
+        const ok = await repository.verifyAdminPassword(pass);
         if (!ok) {
           showToast("Senha de administrador incorreta.", "error");
-          f.password.value = "";
           f.password.focus();
           return;
         }
+        repository.setGuestPlayerMode(false);
         await repository.setCurrentSessionPlayerId(adminId);
-        showToast("Sessão administrativa iniciada.", "success", 2200);
+        const admin = adminPlayers.find((p) => p.id === adminId);
+        showToast(`Acesso Admin liberado (${admin?.nickname || "Admin"}).`, "success");
         await onLoggedIn("admin");
-      } catch (err) {
-        showToast(err.message || "Erro ao validar senha.", "error");
-      }
-    });
+      });
   }
 
-  render();
-
-  return () => {
-    clearCooldown();
-  };
+  renderView();
 }

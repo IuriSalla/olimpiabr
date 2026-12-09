@@ -18,6 +18,7 @@ const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_iOGJDZ5aW3MmHOxYqLlktA_mNbQuZga
 const SESSION_PLAYER_KEY = "olimpiabr_sb_session_player_id";
 const ADMIN_TOKEN_KEY = "olimpiabr_sb_admin_token";
 const USER_AUTH_KEY = "olimpiabr_sb_user_auth";
+const GUEST_MODE_KEY = "olimpiabr_guest_player_mode";
 
 // Evita chamar RPC admin_check_session em toda troca de página (valida 1x por carregamento)
 let adminSessionVerifiedInMemory = false;
@@ -173,6 +174,9 @@ function normalizeSettings(row) {
       goal_2_k: 180,
       goal_3_k: 250,
       ranking_rule_note: "",
+      enable_player_auth: false,
+      enable_ranking: false,
+      enable_scores: false,
     };
   }
   return {
@@ -182,6 +186,9 @@ function normalizeSettings(row) {
     goal_1_k: normalizeNumber(row.goal_1_k, 100),
     goal_2_k: normalizeNumber(row.goal_2_k, 180),
     goal_3_k: normalizeNumber(row.goal_3_k, 250),
+    enable_player_auth: Boolean(row.enable_player_auth),
+    enable_ranking: Boolean(row.enable_ranking),
+    enable_scores: Boolean(row.enable_scores),
   };
 }
 
@@ -224,6 +231,22 @@ export const supabaseAdapter = {
     return playerId;
   },
 
+  isGuestPlayerMode() {
+    try {
+      return getStorage()?.getItem(GUEST_MODE_KEY) === "1";
+    } catch {
+      return false;
+    }
+  },
+
+  setGuestPlayerMode(enabled) {
+    try {
+      if (enabled) getStorage()?.setItem(GUEST_MODE_KEY, "1");
+      else getStorage()?.removeItem(GUEST_MODE_KEY);
+    } catch (_) {}
+    return Boolean(enabled);
+  },
+
   async logoutSession() {
     const token = getAdminToken();
     adminSessionVerifiedInMemory = false;
@@ -240,7 +263,42 @@ export const supabaseAdapter = {
     setAdminToken(null);
     setUserAuthSession(null);
     getStorage()?.removeItem(SESSION_PLAYER_KEY);
+    getStorage()?.removeItem(GUEST_MODE_KEY);
     return true;
+  },
+
+  async setPlayerFirstPassword(playerId, password) {
+    const res = await sbRpc("player_set_first_password", {
+      p_player_id: playerId,
+      p_password: String(password || ""),
+    });
+    if (res && res.ok) {
+      getStorage()?.removeItem(GUEST_MODE_KEY);
+      getStorage()?.setItem(SESSION_PLAYER_KEY, playerId);
+      return true;
+    }
+    return false;
+  },
+
+  async loginPlayerWithPassword(playerId, password) {
+    const res = await sbRpc("player_login_password", {
+      p_player_id: playerId,
+      p_password: String(password || ""),
+    });
+    if (res && res.ok) {
+      getStorage()?.removeItem(GUEST_MODE_KEY);
+      getStorage()?.setItem(SESSION_PLAYER_KEY, playerId);
+      return true;
+    }
+    return false;
+  },
+
+  async resetPlayerPassword(playerId) {
+    const token = requireAdminToken();
+    return sbRpc("admin_reset_player_password", {
+      p_token: token,
+      p_id: playerId,
+    });
   },
 
   /**
@@ -362,6 +420,9 @@ export const supabaseAdapter = {
       p_goal_2_k: normalizeNumber(merged.goal_2_k, 180),
       p_goal_3_k: normalizeNumber(merged.goal_3_k, 250),
       p_ranking_rule_note: String(merged.ranking_rule_note || ""),
+      p_enable_player_auth: Boolean(merged.enable_player_auth),
+      p_enable_ranking: Boolean(merged.enable_ranking),
+      p_enable_scores: Boolean(merged.enable_scores),
     });
     return normalizeSettings(updated);
   },
@@ -464,7 +525,22 @@ export const supabaseAdapter = {
     });
   },
 
-  // ---------------- SEMANAS & CHEFES ----------------
+  // ---------------- CATÁLOGO DE CHEFES, SEMANAS & CHEFES ----------------
+  async getBossCatalog() {
+    return sbGet("boss_catalog", "select=*&order=name.asc");
+  },
+
+  async upsertBossCatalog(data) {
+    const token = requireAdminToken();
+    return sbRpc("admin_upsert_boss_catalog", {
+      p_token: token,
+      p_boss_key: data.boss_key || null,
+      p_name: data.name || "",
+      p_emblem: data.emblem || "👹",
+      p_default_how_to_win: data.default_how_to_win || "",
+    });
+  },
+
   async getWeeks() {
     const rows = await sbGet("weeks", "select=*&order=start_at.desc");
     return rows.map((w) => ({ ...w, min_points_k: normalizeNumber(w.min_points_k, 100) }));
@@ -480,6 +556,7 @@ export const supabaseAdapter = {
       p_end_at: weekData.end_at,
       p_status: weekData.status || "upcoming",
       p_min_points_k: normalizeNumber(weekData.min_points_k, 100),
+      p_boss_keys: Array.isArray(weekData.boss_keys) && weekData.boss_keys.length >= 3 ? weekData.boss_keys : null,
     });
   },
 
@@ -503,6 +580,57 @@ export const supabaseAdapter = {
       p_modifier_name: bossData.modifier_name || "",
       p_modifier_text: bossData.modifier_text || "",
       p_how_to_win: bossData.how_to_win || "",
+      p_boss_key: bossData.boss_key || null,
+    });
+  },
+
+  // ---------------- SUGESTÕES DE DECKS (JOGADORES -> ADMIN) ----------------
+  async getDeckSuggestions(filters = {}) {
+    const parts = ["select=*", "order=created_at.desc"];
+    if (filters.bossId) parts.push(`boss_id=eq.${encodeURIComponent(filters.bossId)}`);
+    if (filters.status) parts.push(`status=eq.${encodeURIComponent(filters.status)}`);
+    return sbGet("deck_suggestions", parts.join("&"));
+  },
+
+  async submitDeckSuggestion(data) {
+    const catalog = await this.getCardCatalog();
+    const check = validateDeckCards(
+      data.cards_cost3,
+      data.cards_cost5,
+      data.cards_cost8,
+      catalog
+    );
+    if (!check.valid) throw new Error(check.error);
+
+    return sbRpc("player_submit_deck_suggestion", {
+      p_boss_id: data.boss_id,
+      p_name: data.name || "",
+      p_tier: data.tier || "intermediario",
+      p_difficulty: data.difficulty || "medio",
+      p_cards_cost3: data.cards_cost3,
+      p_cards_cost5: data.cards_cost5,
+      p_cards_cost8: data.cards_cost8,
+      p_strategy: data.strategy || "",
+      p_how_to_play: data.how_to_play || "",
+      p_author: data.author || "Jogador",
+      p_source_note: data.source_note || "",
+    });
+  },
+
+  async reviewDeckSuggestion(suggestionId, status) {
+    const token = requireAdminToken();
+    return sbRpc("admin_review_deck_suggestion", {
+      p_token: token,
+      p_suggestion_id: suggestionId,
+      p_status: status,
+    });
+  },
+
+  async deleteDeckSuggestion(suggestionId) {
+    const token = requireAdminToken();
+    return sbRpc("admin_delete_deck_suggestion", {
+      p_token: token,
+      p_suggestion_id: suggestionId,
     });
   },
 
