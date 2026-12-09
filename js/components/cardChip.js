@@ -36,14 +36,22 @@ export function renderCardChip(card, { showCost = false } = {}) {
   `;
 }
 
-function resolveEmblemInfo(captain, emblemKey) {
+function resolveEmblemInfo(captain, emblemKey, captainMap = null) {
   if (!emblemKey) return null;
-  const list = Array.isArray(captain?.emblems) ? captain.emblems : [];
-  const found = list.find(
-    (e) =>
-      (typeof e === "string" && e === emblemKey) ||
-      (e && (e.id === emblemKey || e.name === emblemKey))
-  );
+  const searchIn = (list) =>
+    (Array.isArray(list) ? list : []).find(
+      (e) =>
+        (typeof e === "string" && e === emblemKey) ||
+        (e && (e.id === emblemKey || e.name === emblemKey))
+    );
+
+  let found = searchIn(captain?.emblems);
+  if (!found && captainMap) {
+    for (const c of captainMap.values()) {
+      found = searchIn(c?.emblems);
+      if (found) break;
+    }
+  }
   if (found) {
     if (typeof found === "string") return { name: found, image_url: null };
     return { name: found.name || emblemKey, image_url: sanitizeImageSrc(found.image_url) || null };
@@ -61,8 +69,8 @@ export function renderWarLoadoutBar(deck, cardMap, captainMap) {
   const capName = captain ? captain.name_pt || captain.name : null;
   const capImg = captain ? sanitizeImageSrc(captain.image_url) : null;
 
-  const emb1 = resolveEmblemInfo(captain, deck.emblem_1);
-  const emb2 = resolveEmblemInfo(captain, deck.emblem_2);
+  const emb1 = resolveEmblemInfo(captain, deck.emblem_1, captainMap);
+  const emb2 = resolveEmblemInfo(captain, deck.emblem_2, captainMap);
   const loanCard = deck.loan_card_id && cardMap ? cardMap.get(deck.loan_card_id) : null;
 
   function renderEmblemCircle(emb, slotNum) {
