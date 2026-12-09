@@ -73,8 +73,8 @@ export function openDeckBuilderModal({
   let warSearch = "";
   let warPage = 0;
 
-  // Estado do seletor visual das 9 cartas (Custo 3 | 5 | 8)
-  let pickerCost = 3;
+  // Estado do seletor visual das 9 cartas (Todos | Custo 3 | 5 | 8)
+  let pickerCost = "all";
   let pickerSearch = "";
   let pickerPage = 0;
   const PAGE_SIZE = 8; // 4 em cima + 4 em baixo
@@ -178,11 +178,12 @@ export function openDeckBuilderModal({
         <div class="field">
           <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:0.5rem;">
             <div class="tabs" role="tablist">
-              <button type="button" class="tab-btn is-active" data-picker-cost="3">Custo 3 (<span id="cnt-c3">0</span>/3)</button>
+              <button type="button" class="tab-btn is-active" data-picker-cost="all">Todos (<span id="cnt-call">0</span>/9)</button>
+              <button type="button" class="tab-btn" data-picker-cost="3">Custo 3 (<span id="cnt-c3">0</span>/3)</button>
               <button type="button" class="tab-btn" data-picker-cost="5">Custo 5 (<span id="cnt-c5">0</span>/3)</button>
               <button type="button" class="tab-btn" data-picker-cost="8">Custo 8 (<span id="cnt-c8">0</span>/3)</button>
             </div>
-            <input id="picker-search-input" type="search" class="input" style="max-width:190px;" placeholder="Buscar carta…" />
+            <input id="picker-search-input" type="search" class="input" style="max-width:210px;" placeholder="Buscar qualquer carta…" />
           </div>
 
           <div id="game-grid-mount" class="game-card-grid-4x2" style="margin-top:0.45rem;"></div>
@@ -613,6 +614,9 @@ export function openDeckBuilderModal({
       // SELETOR VISUAL DAS 9 CARTAS DO DECK (3 CUSTO 3 + 3 CUSTO 5 + 3 CUSTO 8)
       // =====================================================================
       function renderBuilder() {
+        const totalPicked = picked[3].length + picked[5].length + picked[8].length;
+        const cntAllEl = dialog.querySelector("#cnt-call");
+        if (cntAllEl) cntAllEl.textContent = String(totalPicked);
         dialog.querySelector("#cnt-c3").textContent = String(picked[3].length);
         dialog.querySelector("#cnt-c5").textContent = String(picked[5].length);
         dialog.querySelector("#cnt-c8").textContent = String(picked[8].length);
@@ -671,9 +675,10 @@ export function openDeckBuilderModal({
 
         const q = pickerSearch.trim().toLowerCase();
         const filtered = cardCatalog.filter((c) => {
-          if (c.cost !== pickerCost) return false;
+          // Quando há busca por texto ou aba "Todos", busca em todas as cartas (todos os custos)
+          if (!q && pickerCost !== "all" && c.cost !== pickerCost) return false;
           if (!q) return true;
-          const hay = `${c.name_pt} ${c.name} ${c.ability_text}`.toLowerCase();
+          const hay = `${c.name_pt} ${c.name} ${c.ability_text || ""}`.toLowerCase();
           return hay.includes(q);
         });
 
@@ -689,7 +694,7 @@ export function openDeckBuilderModal({
             ? `<div style="grid-column:1/-1; text-align:center; padding:1rem; color:var(--text-muted);">Nenhuma carta encontrada.</div>`
             : pageCards
                 .map((c) => {
-                  const isPicked = picked[pickerCost].includes(c.id);
+                  const isPicked = (picked[c.cost] || []).includes(c.id);
                   const label = c.name_pt || c.name;
                   const safeImg = sanitizeImageSrc(c.image_url);
                   return `
@@ -723,25 +728,28 @@ export function openDeckBuilderModal({
         gridMount.querySelectorAll("[data-toggle-card]").forEach((btn) => {
           btn.addEventListener("click", () => {
             const cardId = btn.dataset.toggleCard;
-            const list = picked[pickerCost];
+            const card = cardMap.get(cardId);
+            if (!card) return;
+            const cardCost = card.cost;
+            const list = picked[cardCost] || [];
             if (list.includes(cardId)) {
-              picked[pickerCost] = list.filter((id) => id !== cardId);
+              picked[cardCost] = list.filter((id) => id !== cardId);
             } else {
               if (list.length >= 3) {
                 showToast(
-                  `Você já escolheu 3 cartas de custo ${pickerCost}. Remova uma para trocar.`,
+                  `Você já escolheu 3 cartas de custo ${cardCost}. Remova uma para trocar.`,
                   "warning"
                 );
                 return;
               }
-              picked[pickerCost] = [...list, cardId];
-              if (picked[pickerCost].length === 3 && pickerCost < 8) {
-                const nextCost = pickerCost === 3 ? 5 : 8;
+              picked[cardCost] = [...list, cardId];
+              if (pickerCost !== "all" && picked[cardCost].length === 3 && cardCost < 8) {
+                const nextCost = cardCost === 3 ? 5 : 8;
                 if (picked[nextCost].length < 3) {
                   pickerCost = nextCost;
                   pickerPage = 0;
                   dialog.querySelectorAll("[data-picker-cost]").forEach((t) => {
-                    t.classList.toggle("is-active", Number(t.dataset.pickerCost) === pickerCost);
+                    t.classList.toggle("is-active", String(t.dataset.pickerCost) === String(pickerCost));
                   });
                 }
               }
@@ -759,10 +767,10 @@ export function openDeckBuilderModal({
 
       dialog.querySelectorAll("[data-picker-cost]").forEach((tab) => {
         tab.addEventListener("click", () => {
-          pickerCost = Number(tab.dataset.pickerCost);
+          pickerCost = tab.dataset.pickerCost === "all" ? "all" : Number(tab.dataset.pickerCost);
           pickerPage = 0;
           dialog.querySelectorAll("[data-picker-cost]").forEach((t) => {
-            t.classList.toggle("is-active", Number(t.dataset.pickerCost) === pickerCost);
+            t.classList.toggle("is-active", String(t.dataset.pickerCost) === String(pickerCost));
           });
           renderBuilder();
         });

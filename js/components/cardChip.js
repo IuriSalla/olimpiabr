@@ -1,8 +1,9 @@
 /**
  * Componentes reutilizáveis de cartas e composição de Guerra de Clubes em Português (BR):
- * - Carta com imagem (Base64/URL), custo (3/5/8), nome e borda/cor por raridade.
+ * - Visual inspirado no Catálogo / Montador de Deck: miniaturas amplas e nítidas
+ *   com borda de raridade, custo e nome legível.
  * - Composição de Guerra: Emblema 1 (o) + Capitão ([]) + Emblema 2 (o) + Carta de Empréstimo (opcional)
- *   seguida das 9 cartas (3 custo 3 · 3 custo 5 · 3 custo 8).
+ *   seguida das 9 cartas visuais agrupadas por custo (3 · 5 · 8).
  */
 
 import {
@@ -18,7 +19,7 @@ export function renderCardChip(card, { showCost = false } = {}) {
   }
   const safeImg = sanitizeImageSrc(card.image_url);
   const thumb = safeImg
-    ? `<img src="${escapeHtml(safeImg)}" alt="" width="20" height="20" style="border-radius:4px; object-fit:cover; flex-shrink:0;" />`
+    ? `<img src="${escapeHtml(safeImg)}" alt="" width="22" height="22" style="border-radius:5px; object-fit:contain; flex-shrink:0;" />`
     : "";
 
   const displayName = card.name_pt || card.name;
@@ -33,6 +34,39 @@ export function renderCardChip(card, { showCost = false } = {}) {
       ${thumb}
       <span class="card-chip-name">${escapeHtml(displayName)}${variantTag}</span>
     </span>
+  `;
+}
+
+function renderVisualCardTile(card, { badgeText = null } = {}) {
+  if (!card) {
+    return `
+      <div class="deck-view-tile">
+        <div class="deck-view-thumb"><span class="card-art-placeholder">?</span></div>
+        <span class="deck-view-name">Removida</span>
+      </div>
+    `;
+  }
+
+  const safeImg = sanitizeImageSrc(card.image_url);
+  const displayName = card.name_pt || card.name;
+  const variantTag = card.variant ? ` ${escapeHtml(card.variant)}` : "";
+  const titleText = card.ability_text
+    ? `${displayName} (${rarityLabel(card.rarity)} · Custo ${card.cost}) — ${card.ability_text}`
+    : `${displayName} (${rarityLabel(card.rarity)} · Custo ${card.cost})`;
+
+  return `
+    <div class="deck-view-tile rarity-${escapeHtml(card.rarity)}" title="${escapeHtml(titleText)}">
+      <span class="game-card-tile-cost cost-${card.cost}">${card.cost}</span>
+      ${badgeText ? `<span class="deck-view-badge">${escapeHtml(badgeText)}</span>` : ""}
+      <div class="deck-view-thumb">
+        ${
+          safeImg
+            ? `<img src="${escapeHtml(safeImg)}" alt="${escapeHtml(displayName)}" loading="lazy" decoding="async" />`
+            : `<span class="card-art-placeholder">${escapeHtml(cardInitials(displayName))}</span>`
+        }
+      </div>
+      <span class="deck-view-name">${escapeHtml(displayName)}${variantTag}</span>
+    </div>
   `;
 }
 
@@ -76,11 +110,11 @@ export function renderWarLoadoutBar(deck, cardMap, captainMap) {
   function renderEmblemCircle(emb, slotNum) {
     if (!emb) {
       return `
-        <div class="emblem-slot-wrap" title="Emblema ${slotNum} (opcional)">
+        <div class="emblem-slot-wrap" title="Adereço ${slotNum} (opcional)">
           <div class="emblem-slot-circle">
             <span class="emblem-slot-label">—</span>
           </div>
-          <span class="emblem-slot-caption">Emb. ${slotNum}</span>
+          <span class="emblem-slot-caption">Adereço ${slotNum}</span>
         </div>
       `;
     }
@@ -89,7 +123,7 @@ export function renderWarLoadoutBar(deck, cardMap, captainMap) {
         <div class="emblem-slot-circle is-filled">
           ${
             emb.image_url
-              ? `<img src="${escapeHtml(emb.image_url)}" alt="${escapeHtml(emb.name)}" />`
+              ? `<img src="${escapeHtml(emb.image_url)}" alt="${escapeHtml(emb.name)}" loading="lazy" decoding="async" />`
               : `<span class="emblem-slot-label">${escapeHtml(cardInitials(emb.name))}</span>`
           }
         </div>
@@ -99,20 +133,20 @@ export function renderWarLoadoutBar(deck, cardMap, captainMap) {
   }
 
   return `
-    <div class="war-deck-loadout" aria-label="Capitão, emblemas e carta de empréstimo">
-      <div class="captain-trio" aria-label="Emblema 1, Capitão e Emblema 2">
+    <div class="war-deck-loadout" aria-label="Capitão, adereços e carta de empréstimo">
+      <div class="captain-trio" aria-label="Adereço 1, Capitão e Adereço 2">
         ${renderEmblemCircle(emb1, 1)}
         <div class="captain-slot-wrap" title="${capName ? `Capitão: ${escapeHtml(capName)}` : "Sem capitão definido"}">
           <div class="captain-slot-box ${captain ? "is-filled" : ""}">
             ${
               capImg
-                ? `<img src="${escapeHtml(capImg)}" alt="${escapeHtml(capName || "Capitão")}" />`
+                ? `<img src="${escapeHtml(capImg)}" alt="${escapeHtml(capName || "Capitão")}" loading="lazy" decoding="async" />`
                 : `<span class="emblem-slot-label" style="font-size:0.74rem;">${escapeHtml(
                     capName ? cardInitials(capName) : "Cap."
                   )}</span>`
             }
           </div>
-          <span class="emblem-slot-caption" style="font-weight:700; color:var(--text-primary); max-width:96px;">
+          <span class="emblem-slot-caption" style="font-weight:700; color:var(--text-primary); max-width:110px;">
             ${escapeHtml(capName || "Sem capitão")}
           </span>
         </div>
@@ -122,9 +156,11 @@ export function renderWarLoadoutBar(deck, cardMap, captainMap) {
       ${
         loanCard
           ? `
-        <div class="loan-card-box is-filled">
-          <span class="badge badge-info" style="font-size:0.68rem;">Empréstimo</span>
-          ${renderCardChip(loanCard, { showCost: true })}
+        <div class="loan-card-visual-wrap">
+          <span class="badge badge-info" style="font-size:0.68rem;">Carta de Empréstimo</span>
+          <div style="width:92px;">
+            ${renderVisualCardTile(loanCard)}
+          </div>
         </div>
       `
           : ""
@@ -144,16 +180,18 @@ export function renderDeckNineRow(deck, cardMap, captainMap = null) {
 
   return `
     ${warBar}
-    <div class="deck-nine-grid" aria-label="Composição de 9 cartas por custo">
+    <div class="deck-visual-board" aria-label="Composição visual de 9 cartas por custo">
       ${groups
         .map(
           (g) => `
-        <div class="deck-cost-group">
+        <div class="deck-visual-group">
           <div class="deck-cost-group-header">
             <span>Custo ${g.cost}</span>
             <span class="cost-pill cost-${g.cost}">${g.cost}</span>
           </div>
-          ${g.ids.map((id) => renderCardChip(cardMap.get(id), { showCost: false })).join("")}
+          <div class="deck-visual-tiles-row">
+            ${g.ids.map((id) => renderVisualCardTile(cardMap.get(id))).join("")}
+          </div>
         </div>
       `
         )

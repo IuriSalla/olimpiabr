@@ -111,7 +111,8 @@ export async function renderRacePage(container, { currentUser, params, refreshAp
       ? bossVotes.find((v) => v.player_id === currentUser.id)
       : null;
 
-    const userCanVote = !userIsAdmin && canVoteInWeek(currentUser, week);
+    const showClubVotes = Boolean(featureFlags?.enablePlayerAuth);
+    const userCanVote = showClubVotes && !userIsAdmin && canVoteInWeek(currentUser, week);
     const activeMeta = activeBoss ? bossMeta(activeBoss.boss_key) : null;
 
     container.innerHTML = `
@@ -236,7 +237,7 @@ export async function renderRacePage(container, { currentUser, params, refreshAp
                 <h3 class="card-title">Decks Recomendados (${filteredDecks.length})</h3>
                 <p class="card-muted">
                   3 custo 3 · 3 custo 5 · 3 custo 8
-                  ${totalVotes > 0 ? ` · ${totalVotes} voto${totalVotes === 1 ? "" : "s"}` : ""}
+                  ${showClubVotes && totalVotes > 0 ? ` · ${totalVotes} voto${totalVotes === 1 ? "" : "s"}` : ""}
                   ${
                     pendingSuggestionsForBoss.length > 0
                       ? ` · ${pendingSuggestionsForBoss.length} sugestão${
@@ -350,22 +351,34 @@ export async function renderRacePage(container, { currentUser, params, refreshAp
                           : ""
                       }
 
-                      <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:0.75rem;">
-                        <span class="card-muted" style="font-size:0.76rem;">
-                          ${deck.author ? `Por ${escapeHtml(deck.author)}` : ""}
-                          ${deck.source_note ? ` · ${escapeHtml(deck.source_note)}` : ""}
-                        </span>
+                      ${
+                        deck.author || deck.source_note || showClubVotes
+                          ? `
+                        <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:0.75rem;">
+                          <span class="card-muted" style="font-size:0.76rem;">
+                            ${deck.author ? `Por ${escapeHtml(deck.author)}` : ""}
+                            ${deck.source_note ? ` · ${escapeHtml(deck.source_note)}` : ""}
+                          </span>
 
-                        <div style="min-width:180px; flex:0 1 220px;">
-                          <div style="display:flex; justify-content:space-between; font-size:0.76rem; margin-bottom:0.2rem;">
-                            <span class="card-muted">Uso no clube</span>
-                            <strong class="mono">${pct}% (${count})</strong>
-                          </div>
-                          <div class="progress-track">
-                            <div class="progress-fill" style="width:${pct}%;"></div>
-                          </div>
+                          ${
+                            showClubVotes
+                              ? `
+                            <div style="min-width:180px; flex:0 1 220px;">
+                              <div style="display:flex; justify-content:space-between; font-size:0.76rem; margin-bottom:0.2rem;">
+                                <span class="card-muted">Uso no clube</span>
+                                <strong class="mono">${pct}% (${count})</strong>
+                              </div>
+                              <div class="progress-track">
+                                <div class="progress-fill" style="width:${pct}%;"></div>
+                              </div>
+                            </div>
+                          `
+                              : ""
+                          }
                         </div>
-                      </div>
+                      `
+                          : ""
+                      }
                     </article>
                   `;
                   })
