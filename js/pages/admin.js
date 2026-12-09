@@ -805,7 +805,7 @@ export async function renderAdminPage(container, { currentUser, refreshApp }) {
               <thead>
                 <tr>
                   <th>Semana</th>
-                  <th>Ciclo (Terça a Terça)</th>
+                  <th>Ciclo</th>
                   <th>Situação</th>
                   <th>Ações</th>
                 </tr>
