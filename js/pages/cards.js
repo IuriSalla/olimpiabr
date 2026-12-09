@@ -275,6 +275,20 @@ export async function renderCardsPage(container, { currentUser, refreshApp }) {
 
   function openCaptainModal(captain = null) {
     const displayName = captain?.name_pt || captain?.name || "";
+    const workingEmblems = Array.isArray(captain?.emblems)
+      ? captain.emblems
+          .map((e, idx) =>
+            typeof e === "string"
+              ? { id: `emb_${idx}_${e}`, name: e, image_url: null }
+              : {
+                  id: e.id || `emb_${idx}_${e.name}`,
+                  name: e.name || "",
+                  image_url: sanitizeImageSrc(e.image_url) || null,
+                }
+          )
+          .filter((e) => e.name)
+      : [];
+
     openModal({
       title: captain ? `Editar Capitão — ${displayName}` : "Novo Capitão",
       bodyHtml: `
@@ -304,7 +318,7 @@ export async function renderCardsPage(container, { currentUser, refreshApp }) {
               <label for="cap-name-pt">Nome do capitão *</label>
               <input id="cap-name-pt" name="name_pt" class="input" required value="${escapeHtml(
                 captain?.name_pt || ""
-              )}" placeholder="Ex.: Capitão Girassol" />
+              )}" placeholder="Ex.: Capitão Vela" />
             </div>
             <div class="field">
               <label for="cap-rarity">Raridade</label>
@@ -314,6 +328,32 @@ export async function renderCardsPage(container, { currentUser, refreshApp }) {
                 <option value="L" ${!captain || captain.rarity === "L" ? "selected" : ""}>Lendária</option>
               </select>
             </div>
+          </div>
+
+          <!-- Adereços / Emblemas próprios deste Capitão -->
+          <div class="field">
+            <label>Adereços / Emblemas deste Capitão (opcional)</label>
+            <span class="field-hint" style="margin-bottom:0.35rem;">
+              Cada adereço pertence a este capitão e fica disponível para escolha ao montar decks de guerra.
+            </span>
+            <div id="cap-emblems-list" style="display:flex; flex-direction:column; gap:0.4rem; margin-bottom:0.45rem;"></div>
+            <div style="display:flex; flex-wrap:wrap; gap:0.4rem; align-items:center;">
+              <input
+                id="cap-new-emblem-name"
+                type="text"
+                class="input"
+                style="flex:1 1 160px;"
+                placeholder="Nome do adereço (ex.: Adereço 1)…"
+              />
+              <label class="btn btn-secondary btn-sm" style="cursor:pointer; margin:0;" title="Ícone opcional do adereço">
+                <span>+ Img</span>
+                <input id="cap-new-emblem-file" type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden />
+              </label>
+              <button type="button" class="btn btn-green btn-sm" id="btn-add-cap-emblem">
+                ${icon("plus", 14)} Adicionar
+              </button>
+            </div>
+            <span id="cap-emblem-img-status" class="field-hint"></span>
           </div>
 
           <details>
@@ -346,6 +386,104 @@ export async function renderCardsPage(container, { currentUser, refreshApp }) {
       `,
       onMount(dialog) {
         const getImageData = bindImageUploadControls(dialog, captain?.image_url, displayName);
+        const emblemsMount = dialog.querySelector("#cap-emblems-list");
+        const newEmblemNameInput = dialog.querySelector("#cap-new-emblem-name");
+        const newEmblemFileInput = dialog.querySelector("#cap-new-emblem-file");
+        const newEmblemStatus = dialog.querySelector("#cap-emblem-img-status");
+        let pendingEmblemImg = null;
+
+        function renderEmblemsList() {
+          if (workingEmblems.length === 0) {
+            emblemsMount.innerHTML = `<div class="card-muted" style="font-size:0.78rem; padding:0.4rem 0.6rem; border:1px dashed var(--border-subtle); border-radius:var(--radius-sm);">Nenhum adereço cadastrado para este capitão.</div>`;
+            return;
+          }
+          emblemsMount.innerHTML = workingEmblems
+            .map((emb, idx) => {
+              const safeEmbImg = sanitizeImageSrc(emb.image_url);
+              return `
+              <div style="display:flex; align-items:center; justify-content:space-between; gap:0.5rem; padding:0.35rem 0.6rem; background:var(--surface-2); border:1px solid var(--border-subtle); border-radius:var(--radius-sm);">
+                <div style="display:flex; align-items:center; gap:0.5rem; min-width:0;">
+                  <span class="emblem-mini-dot">
+                    ${
+                      safeEmbImg
+                        ? `<img src="${escapeHtml(safeEmbImg)}" alt="" />`
+                        : escapeHtml(cardInitials(emb.name))
+                    }
+                  </span>
+                  <span style="font-size:0.84rem; font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">
+                    ${escapeHtml(emb.name)}
+                  </span>
+                </div>
+                <button type="button" class="btn btn-danger btn-icon" data-remove-emblem="${idx}" aria-label="Remover adereço" title="Remover">
+                  ${icon("x", 13)}
+                </button>
+              </div>
+            `;
+            })
+            .join("");
+
+          emblemsMount.querySelectorAll("[data-remove-emblem]").forEach((btn) => {
+            btn.addEventListener("click", () => {
+              workingEmblems.splice(Number(btn.dataset.removeEmblem), 1);
+              renderEmblemsList();
+            });
+          });
+        }
+
+        function addEmblemFromInput() {
+          const name = (newEmblemNameInput?.value || "").trim();
+          if (!name) {
+            showToast("Digite o nome do adereço.", "warning");
+            newEmblemNameInput?.focus();
+            return;
+          }
+          if (workingEmblems.some((e) => e.name.toLowerCase() === name.toLowerCase())) {
+            showToast("Este adereço já está na lista.", "warning");
+            return;
+          }
+          const slug = name
+            .toLowerCase()
+            .normalize("NFD")
+            .replace(/[\u0300-\u036f]/g, "")
+            .replace(/[^a-z0-9]+/g, "_")
+            .replace(/^_|_$/g, "");
+          workingEmblems.push({
+            id: `emb_${slug || Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`,
+            name,
+            image_url: pendingEmblemImg || null,
+          });
+          newEmblemNameInput.value = "";
+          pendingEmblemImg = null;
+          if (newEmblemStatus) newEmblemStatus.textContent = "";
+          renderEmblemsList();
+          newEmblemNameInput?.focus();
+        }
+
+        newEmblemFileInput?.addEventListener("change", async (e) => {
+          const file = e.target.files?.[0];
+          if (!file) return;
+          try {
+            if (newEmblemStatus) newEmblemStatus.textContent = "Convertendo imagem do adereço…";
+            pendingEmblemImg = await fileToBase64Thumbnail(file, { maxSize: 96, quality: 0.8 });
+            if (newEmblemStatus) newEmblemStatus.textContent = "✓ Imagem pronta para o próximo adereço.";
+          } catch (err) {
+            showToast(err.message || "Falha ao converter imagem.", "error");
+            pendingEmblemImg = null;
+            if (newEmblemStatus) newEmblemStatus.textContent = "";
+          } finally {
+            e.target.value = "";
+          }
+        });
+
+        dialog.querySelector("#btn-add-cap-emblem")?.addEventListener("click", addEmblemFromInput);
+        newEmblemNameInput?.addEventListener("keydown", (e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            addEmblemFromInput();
+          }
+        });
+
+        renderEmblemsList();
 
         dialog.querySelector("#captain-crud-form").addEventListener("submit", async (e) => {
           e.preventDefault();
@@ -358,6 +496,7 @@ export async function renderCardsPage(container, { currentUser, refreshApp }) {
               rarity: f.rarity.value,
               ability_text: f.ability_text?.value || "",
               image_url: getImageData(),
+              emblems: workingEmblems,
             });
             closeModal();
             showToast(captain ? "Capitão atualizado!" : "Novo capitão cadastrado!", "success");
@@ -447,6 +586,23 @@ export async function renderCardsPage(container, { currentUser, refreshApp }) {
                 <strong style="font-size:0.9rem; text-align:center; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">
                   ${escapeHtml(titlePt)}
                 </strong>
+
+                ${
+                  Array.isArray(cap.emblems) && cap.emblems.length > 0
+                    ? `
+                  <div style="display:flex; flex-wrap:wrap; justify-content:center; gap:0.25rem;">
+                    ${cap.emblems
+                      .map((emb) => {
+                        const embName = typeof emb === "string" ? emb : emb.name;
+                        return `<span class="badge badge-neutral" style="font-size:0.66rem;">${escapeHtml(
+                          embName
+                        )}</span>`;
+                      })
+                      .join("")}
+                  </div>
+                `
+                    : ""
+                }
 
                 ${
                   userIsAdmin
@@ -706,6 +862,7 @@ export async function renderCardsPage(container, { currentUser, refreshApp }) {
     openDeckBuilderModal({
       mode: "suggestion",
       cardCatalog: catalog,
+      captains,
       weekBosses,
       defaultBossId: weekBosses[0].id,
       defaultAuthor: currentUser?.nickname || "",

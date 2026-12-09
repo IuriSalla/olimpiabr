@@ -240,7 +240,7 @@ begin
 end;
 $$;
 
--- 5. Catálogo de Capitães (CRUD Admin)
+-- 5. Catálogo de Capitães (CRUD Admin com adereços/emblemas próprios)
 create or replace function public.admin_upsert_captain(
   p_token text,
   p_id text,
@@ -248,7 +248,8 @@ create or replace function public.admin_upsert_captain(
   p_name_pt text,
   p_rarity text,
   p_ability_text text,
-  p_image_url text
+  p_image_url text,
+  p_emblems jsonb default '[]'::jsonb
 )
 returns public.captains
 language plpgsql
@@ -258,6 +259,7 @@ as $$
 declare
   v_id text;
   v_row public.captains;
+  v_emblems jsonb;
 begin
   perform public.assert_admin_token(p_token);
   if length(trim(coalesce(p_name_pt, ''))) = 0 then
@@ -265,22 +267,25 @@ begin
   end if;
 
   v_id := coalesce(nullif(trim(p_id), ''), 'cap_' || substr(encode(gen_random_bytes(6), 'hex'), 1, 10));
+  v_emblems := case when p_emblems is not null and jsonb_typeof(p_emblems) = 'array' then p_emblems else '[]'::jsonb end;
 
-  insert into public.captains (id, name, name_pt, rarity, ability_text, image_url)
+  insert into public.captains (id, name, name_pt, rarity, ability_text, image_url, emblems)
   values (
     v_id,
     coalesce(nullif(trim(p_name), ''), trim(p_name_pt)),
     trim(p_name_pt),
     case when p_rarity in ('R', 'E', 'L') then p_rarity else 'L' end,
     coalesce(trim(p_ability_text), ''),
-    nullif(trim(coalesce(p_image_url, '')), '')
+    nullif(trim(coalesce(p_image_url, '')), ''),
+    v_emblems
   )
   on conflict (id) do update set
     name = excluded.name,
     name_pt = excluded.name_pt,
     rarity = excluded.rarity,
     ability_text = excluded.ability_text,
-    image_url = excluded.image_url
+    image_url = excluded.image_url,
+    emblems = excluded.emblems
   returning * into v_row;
 
   return v_row;
@@ -707,7 +712,7 @@ begin
 end;
 $$;
 
--- 8. Decks & Vínculos (CRUD Admin)
+-- 8. Decks & Vínculos (CRUD Admin — com Capitão, 2 Emblemas e Carta de Empréstimo opcionais)
 create or replace function public.admin_upsert_deck(
   p_token text,
   p_id uuid,
@@ -720,7 +725,11 @@ create or replace function public.admin_upsert_deck(
   p_how_to_play text,
   p_difficulty text,
   p_source_note text,
-  p_author text
+  p_author text,
+  p_captain_id text default null,
+  p_emblem_1 text default null,
+  p_emblem_2 text default null,
+  p_loan_card_id text default null
 )
 returns public.decks
 language plpgsql
@@ -729,11 +738,16 @@ set search_path = public
 as $$
 declare
   v_row public.decks;
+  v_captain_id text;
+  v_loan_card_id text;
 begin
   perform public.assert_admin_token(p_token);
   if length(trim(coalesce(p_name, ''))) = 0 then
     raise exception 'O nome do deck é obrigatório.';
   end if;
+
+  v_captain_id := nullif(trim(coalesce(p_captain_id, '')), '');
+  v_loan_card_id := nullif(trim(coalesce(p_loan_card_id, '')), '');
 
   if p_id is not null then
     update public.decks
@@ -742,6 +756,10 @@ begin
         cards_cost3 = p_cards_cost3,
         cards_cost5 = p_cards_cost5,
         cards_cost8 = p_cards_cost8,
+        captain_id = v_captain_id,
+        emblem_1 = nullif(trim(coalesce(p_emblem_1, '')), ''),
+        emblem_2 = nullif(trim(coalesce(p_emblem_2, '')), ''),
+        loan_card_id = v_loan_card_id,
         strategy = coalesce(trim(p_strategy), ''),
         how_to_play = coalesce(trim(p_how_to_play), ''),
         difficulty = coalesce(p_difficulty, 'medio'),
@@ -752,6 +770,7 @@ begin
   else
     insert into public.decks (
       name, tier, cards_cost3, cards_cost5, cards_cost8,
+      captain_id, emblem_1, emblem_2, loan_card_id,
       strategy, how_to_play, difficulty, source_note, author
     )
     values (
@@ -760,6 +779,10 @@ begin
       p_cards_cost3,
       p_cards_cost5,
       p_cards_cost8,
+      v_captain_id,
+      nullif(trim(coalesce(p_emblem_1, '')), ''),
+      nullif(trim(coalesce(p_emblem_2, '')), ''),
+      v_loan_card_id,
       coalesce(trim(p_strategy), ''),
       coalesce(trim(p_how_to_play), ''),
       coalesce(p_difficulty, 'medio'),
@@ -825,7 +848,11 @@ create or replace function public.player_submit_deck_suggestion(
   p_strategy text,
   p_how_to_play text,
   p_author text,
-  p_source_note text
+  p_source_note text,
+  p_captain_id text default null,
+  p_emblem_1 text default null,
+  p_emblem_2 text default null,
+  p_loan_card_id text default null
 )
 returns public.deck_suggestions
 language plpgsql
@@ -847,6 +874,7 @@ begin
 
   insert into public.deck_suggestions (
     boss_id, name, tier, difficulty, cards_cost3, cards_cost5, cards_cost8,
+    captain_id, emblem_1, emblem_2, loan_card_id,
     strategy, how_to_play, author, source_note, status
   )
   values (
@@ -857,6 +885,10 @@ begin
     p_cards_cost3,
     p_cards_cost5,
     p_cards_cost8,
+    nullif(trim(coalesce(p_captain_id, '')), ''),
+    nullif(trim(coalesce(p_emblem_1, '')), ''),
+    nullif(trim(coalesce(p_emblem_2, '')), ''),
+    nullif(trim(coalesce(p_loan_card_id, '')), ''),
     coalesce(trim(p_strategy), ''),
     coalesce(trim(p_how_to_play), ''),
     coalesce(nullif(trim(p_author), ''), 'Jogador'),
@@ -897,10 +929,12 @@ begin
   if p_status = 'approved' and v_sug.approved_deck_id is null then
     insert into public.decks (
       name, tier, cards_cost3, cards_cost5, cards_cost8,
+      captain_id, emblem_1, emblem_2, loan_card_id,
       strategy, how_to_play, difficulty, source_note, author
     )
     values (
       v_sug.name, v_sug.tier, v_sug.cards_cost3, v_sug.cards_cost5, v_sug.cards_cost8,
+      v_sug.captain_id, v_sug.emblem_1, v_sug.emblem_2, v_sug.loan_card_id,
       v_sug.strategy, v_sug.how_to_play, v_sug.difficulty, v_sug.source_note, v_sug.author
     )
     returning * into v_deck;
@@ -1106,7 +1140,7 @@ grant execute on function public.admin_set_password(text, text) to anon, authent
 grant execute on function public.admin_update_club_settings(text, int, int, numeric, numeric, numeric, text, boolean, boolean, boolean) to anon, authenticated;
 grant execute on function public.admin_upsert_card(text, text, text, text, int, text, text[], text, text, text, text) to anon, authenticated;
 grant execute on function public.admin_delete_card(text, text) to anon, authenticated;
-grant execute on function public.admin_upsert_captain(text, text, text, text, text, text, text) to anon, authenticated;
+grant execute on function public.admin_upsert_captain(text, text, text, text, text, text, text, jsonb) to anon, authenticated;
 grant execute on function public.admin_delete_captain(text, text) to anon, authenticated;
 grant execute on function public.admin_upsert_player(text, uuid, text, text, int, int, boolean, text) to anon, authenticated;
 grant execute on function public.admin_reset_player_email(text, uuid) to anon, authenticated;
@@ -1119,10 +1153,10 @@ grant execute on function public.admin_upsert_boss_catalog(text, text, text, tex
 grant execute on function public.admin_upsert_week(text, uuid, text, timestamptz, timestamptz, text, numeric, text[]) to anon, authenticated;
 grant execute on function public.admin_delete_week(text, uuid) to anon, authenticated;
 grant execute on function public.admin_upsert_boss(text, uuid, text, text, text, text) to anon, authenticated;
-grant execute on function public.admin_upsert_deck(text, uuid, text, text, text[], text[], text[], text, text, text, text, text) to anon, authenticated;
+grant execute on function public.admin_upsert_deck(text, uuid, text, text, text[], text[], text[], text, text, text, text, text, text, text, text, text) to anon, authenticated;
 grant execute on function public.admin_delete_deck(text, uuid) to anon, authenticated;
 grant execute on function public.admin_set_boss_decks(text, uuid, uuid[]) to anon, authenticated;
-grant execute on function public.player_submit_deck_suggestion(uuid, text, text, text, text[], text[], text[], text, text, text, text) to anon, authenticated;
+grant execute on function public.player_submit_deck_suggestion(uuid, text, text, text, text[], text[], text[], text, text, text, text, text, text, text, text) to anon, authenticated;
 grant execute on function public.admin_review_deck_suggestion(text, uuid, text) to anon, authenticated;
 grant execute on function public.admin_delete_deck_suggestion(text, uuid) to anon, authenticated;
 grant execute on function public.admin_review_score(text, uuid, text, numeric, uuid, text) to anon, authenticated;

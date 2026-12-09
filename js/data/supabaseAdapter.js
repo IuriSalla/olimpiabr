@@ -456,11 +456,32 @@ export const supabaseAdapter = {
 
   // ---------------- CAPITÃES ----------------
   async getCaptains() {
-    return sbGet("captains", "select=*&order=name_pt.asc");
+    const rows = await sbGet("captains", "select=*&order=name_pt.asc");
+    return rows.map((c) => ({
+      ...c,
+      emblems: Array.isArray(c.emblems) ? c.emblems : [],
+    }));
   },
 
   async upsertCaptain(captainData) {
     const token = requireAdminToken();
+    const emblems = Array.isArray(captainData.emblems)
+      ? captainData.emblems
+          .map((e) => {
+            if (typeof e === "string") {
+              const name = e.trim();
+              return name ? { id: name, name } : null;
+            }
+            const name = String(e?.name || "").trim();
+            if (!name) return null;
+            return {
+              id: String(e.id || name).trim() || name,
+              name,
+              image_url: e.image_url || null,
+            };
+          })
+          .filter(Boolean)
+      : [];
     return sbRpc("admin_upsert_captain", {
       p_token: token,
       p_id: captainData.id || null,
@@ -469,6 +490,7 @@ export const supabaseAdapter = {
       p_rarity: captainData.rarity || "L",
       p_ability_text: captainData.ability_text || "",
       p_image_url: captainData.image_url || null,
+      p_emblems: emblems,
     });
   },
 
@@ -614,6 +636,10 @@ export const supabaseAdapter = {
       p_how_to_play: data.how_to_play || "",
       p_author: data.author || "Jogador",
       p_source_note: data.source_note || "",
+      p_captain_id: data.captain_id || null,
+      p_emblem_1: data.emblem_1 || null,
+      p_emblem_2: data.emblem_2 || null,
+      p_loan_card_id: data.loan_card_id || null,
     });
   },
 
@@ -663,6 +689,10 @@ export const supabaseAdapter = {
       p_difficulty: deckData.difficulty || "medio",
       p_source_note: deckData.source_note || "",
       p_author: deckData.author || "",
+      p_captain_id: deckData.captain_id || null,
+      p_emblem_1: deckData.emblem_1 || null,
+      p_emblem_2: deckData.emblem_2 || null,
+      p_loan_card_id: deckData.loan_card_id || null,
     });
   },
 

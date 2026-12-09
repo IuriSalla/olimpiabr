@@ -33,6 +33,7 @@ export async function renderRacePage(container, { currentUser, params, refreshAp
     deckVotes,
     deckSuggestions,
     cardCatalog,
+    captains,
     currentWeek,
     featureFlags,
   } = ctx;
@@ -56,6 +57,7 @@ export async function renderRacePage(container, { currentUser, params, refreshAp
 
   const deckMap = new Map(decks.map((d) => [d.id, d]));
   const cardMap = new Map(cardCatalog.map((c) => [c.id, c]));
+  const captainMap = new Map((captains || []).map((c) => [c.id, c]));
   const userIsAdmin = isAdmin(currentUser);
 
   function clearTimer() {
@@ -334,7 +336,7 @@ export async function renderRacePage(container, { currentUser, params, refreshAp
                         }
                       </div>
 
-                      ${renderDeckNineRow(deck, cardMap)}
+                      ${renderDeckNineRow(deck, cardMap, captainMap)}
 
                       <p style="font-size:0.84rem;">
                         <strong>Estratégia:</strong>
@@ -395,6 +397,7 @@ export async function renderRacePage(container, { currentUser, params, refreshAp
       openDeckBuilderModal({
         mode: "suggestion",
         cardCatalog,
+        captains,
         weekBosses,
         defaultBossId: activeBoss.id,
         defaultAuthor: currentUser?.nickname || "",

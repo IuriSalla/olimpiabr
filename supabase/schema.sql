@@ -69,7 +69,7 @@ create table if not exists public.card_catalog (
   image_url text
 );
 
--- 3b. Catálogo de Capitães (mantido pelo Admin)
+-- 3b. Catálogo de Capitães (mantido pelo Admin, com adereços/emblemas próprios)
 create table if not exists public.captains (
   id text primary key,
   name text not null,
@@ -77,6 +77,7 @@ create table if not exists public.captains (
   rarity text not null default 'L' check (rarity in ('R', 'E', 'L')),
   ability_text text not null default '',
   image_url text,
+  emblems jsonb not null default '[]'::jsonb,
   created_at timestamptz not null default now()
 );
 
@@ -128,7 +129,7 @@ create table if not exists public.bosses (
   unique (week_id, "order")
 );
 
--- 7. Decks 3–5–8 (exatamente 3 cartas de cada custo)
+-- 7. Decks 3–5–8 (exatamente 3 cartas de cada custo + Capitão, 2 Emblemas e Carta de Empréstimo)
 create table if not exists public.decks (
   id uuid primary key default gen_random_uuid(),
   name text not null,
@@ -136,6 +137,10 @@ create table if not exists public.decks (
   cards_cost3 text[] not null check (cardinality(cards_cost3) = 3),
   cards_cost5 text[] not null check (cardinality(cards_cost5) = 3),
   cards_cost8 text[] not null check (cardinality(cards_cost8) = 3),
+  captain_id text references public.captains(id) on delete set null,
+  emblem_1 text,
+  emblem_2 text,
+  loan_card_id text references public.card_catalog(id) on delete set null,
   strategy text not null default '',
   how_to_play text not null default '',
   difficulty text not null default 'medio' check (difficulty in ('facil', 'medio', 'dificil')),
@@ -163,6 +168,10 @@ create table if not exists public.deck_suggestions (
   cards_cost3 text[] not null check (cardinality(cards_cost3) = 3),
   cards_cost5 text[] not null check (cardinality(cards_cost5) = 3),
   cards_cost8 text[] not null check (cardinality(cards_cost8) = 3),
+  captain_id text references public.captains(id) on delete set null,
+  emblem_1 text,
+  emblem_2 text,
+  loan_card_id text references public.card_catalog(id) on delete set null,
   strategy text not null default '',
   how_to_play text not null default '',
   author text not null default 'Jogador',

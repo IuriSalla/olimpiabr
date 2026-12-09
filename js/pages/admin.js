@@ -66,6 +66,7 @@ export async function renderAdminPage(container, { currentUser, refreshApp }) {
     clubSettings,
     featureFlags,
     cardCatalog,
+    captains,
     bossCatalog,
     players,
     memberPlayers,
@@ -81,6 +82,7 @@ export async function renderAdminPage(container, { currentUser, refreshApp }) {
   } = ctx;
 
   const cardMap = new Map(cardCatalog.map((c) => [c.id, c]));
+  const captainMap = new Map((captains || []).map((c) => [c.id, c]));
   const playerMap = new Map(players.map((p) => [p.id, p]));
   const weekMap = new Map(weeks.map((w) => [w.id, w]));
   const bossMap = new Map(bosses.map((b) => [b.id, b]));
@@ -215,7 +217,7 @@ export async function renderAdminPage(container, { currentUser, refreshApp }) {
                       )}">Excluir</button>
                     </div>
                   </div>
-                  ${renderDeckNineRow(d, cardMap)}
+                  ${renderDeckNineRow(d, cardMap, captainMap)}
                   ${
                     d.strategy
                       ? `<p class="card-muted" style="font-size:0.82rem;">${escapeHtml(
@@ -400,6 +402,7 @@ export async function renderAdminPage(container, { currentUser, refreshApp }) {
         mode: "admin",
         deck,
         cardCatalog,
+        captains,
         weekBosses: ctx.currentWeekBosses,
         defaultBossId: rememberedBossIdForDecks || "",
         defaultAuthor: currentUser.nickname,
@@ -412,6 +415,10 @@ export async function renderAdminPage(container, { currentUser, refreshApp }) {
             cards_cost3: payload.cards_cost3,
             cards_cost5: payload.cards_cost5,
             cards_cost8: payload.cards_cost8,
+            captain_id: payload.captain_id,
+            emblem_1: payload.emblem_1,
+            emblem_2: payload.emblem_2,
+            loan_card_id: payload.loan_card_id,
             strategy: payload.strategy,
             how_to_play: payload.how_to_play,
             author: payload.author,
@@ -510,7 +517,7 @@ export async function renderAdminPage(container, { currentUser, refreshApp }) {
                       </div>
                     </div>
 
-                    ${renderDeckNineRow(sug, cardMap)}
+                    ${renderDeckNineRow(sug, cardMap, captainMap)}
 
                     ${
                       sug.strategy
