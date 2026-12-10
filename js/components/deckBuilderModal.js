@@ -58,11 +58,28 @@ export function openDeckBuilderModal({
     });
   });
 
+  // Rótulo com variante (ex.: "Cebardo II") e raiz da família (carta base + variantes)
+  const cardLabel = (c) => `${c.name_pt || c.name}${c.variant ? ` ${c.variant}` : ""}`;
+  const rootOf = (c) => c.base_card_id || c.id;
+
   const picked = {
     3: [...(deck?.cards_cost3 || [])],
     5: [...(deck?.cards_cost5 || [])],
     8: [...(deck?.cards_cost8 || [])],
   };
+
+  // Retorna a carta já escolhida no deck que é a mesma carta (base ou variante I/II/III)
+  function findFamilyConflict(card) {
+    const root = rootOf(card);
+    for (const cost of [3, 5, 8]) {
+      for (const id of picked[cost]) {
+        if (id === card.id) continue;
+        const other = cardMap.get(id);
+        if (other && rootOf(other) === root) return other;
+      }
+    }
+    return null;
+  }
 
   let selectedCaptainId = deck?.captain_id || "";
   let selectedEmblems = [deck?.emblem_1, deck?.emblem_2].filter(Boolean);
@@ -336,7 +353,7 @@ export function openDeckBuilderModal({
 
         const loanCard = selectedLoanCardId ? cardMap.get(selectedLoanCardId) : null;
         const loanImg = loanCard ? sanitizeImageSrc(loanCard.image_url) : null;
-        const loanName = loanCard ? loanCard.name_pt || loanCard.name : null;
+        const loanName = loanCard ? cardLabel(loanCard) : null;
 
         const renderCircleSlot = (emb, slotIndex) => `
           <div class="emblem-slot-wrap">
@@ -473,7 +490,7 @@ export function openDeckBuilderModal({
           warGridMount.innerHTML = pageItems
             .map((c) => {
               const isPicked = selectedCaptainId === c.id;
-              const label = c.name_pt || c.name;
+              const label = cardLabel(c);
               const safeImg = sanitizeImageSrc(c.image_url);
               return `
                 <button
@@ -528,7 +545,7 @@ export function openDeckBuilderModal({
           warGridMount.innerHTML = pageItems
             .map((c) => {
               const isPicked = selectedLoanCardId === c.id;
-              const label = c.name_pt || c.name;
+              const label = cardLabel(c);
               const safeImg = sanitizeImageSrc(c.image_url);
               return `
                 <button
@@ -540,6 +557,7 @@ export function openDeckBuilderModal({
                   title="${escapeHtml(c.ability_text || label)}"
                 >
                   <span class="game-card-tile-cost cost-${c.cost}">${c.cost}</span>
+                  ${c.variant ? `<span class="tile-variant-badge">${escapeHtml(c.variant)}</span>` : ""}
                   ${isPicked ? `<span class="game-card-tile-check">✓</span>` : ""}
                   <span class="tile-thumb">
                     ${
@@ -631,7 +649,7 @@ export function openDeckBuilderModal({
                 if (!card) {
                   return `<div class="deck-slot-tile"><span>+${cost}</span></div>`;
                 }
-                const label = card.name_pt || card.name;
+                const label = cardLabel(card);
                 const safeImg = sanitizeImageSrc(card.image_url);
                 return `
                   <button
@@ -640,6 +658,7 @@ export function openDeckBuilderModal({
                     data-remove-slot="${cost}:${escapeHtml(card.id)}"
                     title="Remover ${escapeHtml(label)}"
                   >
+                    ${card.variant ? `<span class="tile-variant-badge">${escapeHtml(card.variant)}</span>` : ""}
                     <span class="slot-thumb">
                       ${
                         safeImg
@@ -695,18 +714,24 @@ export function openDeckBuilderModal({
             : pageCards
                 .map((c) => {
                   const isPicked = (picked[c.cost] || []).includes(c.id);
-                  const label = c.name_pt || c.name;
+                  const conflict = !isPicked ? findFamilyConflict(c) : null;
+                  const label = cardLabel(c);
                   const safeImg = sanitizeImageSrc(c.image_url);
                   return `
                   <button
                     type="button"
                     class="game-card-tile rarity-${escapeHtml(c.rarity)} ${
                     isPicked ? "is-picked" : ""
-                  }"
+                  } ${conflict ? "is-blocked" : ""}"
                     data-toggle-card="${escapeHtml(c.id)}"
-                    title="${escapeHtml(c.ability_text || label)}"
+                    title="${escapeHtml(
+                      conflict
+                        ? `Indisponível: "${cardLabel(conflict)}" (mesma carta) já está no deck`
+                        : c.ability_text || label
+                    )}"
                   >
                     <span class="game-card-tile-cost cost-${c.cost}">${c.cost}</span>
+                    ${c.variant ? `<span class="tile-variant-badge">${escapeHtml(c.variant)}</span>` : ""}
                     ${isPicked ? `<span class="game-card-tile-check">✓</span>` : ""}
                     <span class="tile-thumb">
                       ${
@@ -735,6 +760,15 @@ export function openDeckBuilderModal({
             if (list.includes(cardId)) {
               picked[cardCost] = list.filter((id) => id !== cardId);
             } else {
+              const conflict = findFamilyConflict(card);
+              if (conflict) {
+                showToast(
+                  `"${cardLabel(card)}" não pode entrar: "${cardLabel(conflict)}" (mesma carta, base/variante) já está no deck. Remova-a antes.`,
+                  "warning",
+                  4200
+                );
+                return;
+              }
               if (list.length >= 3) {
                 showToast(
                   `Você já escolheu 3 cartas de custo ${cardCost}. Remova uma para trocar.`,

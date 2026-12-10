@@ -52,6 +52,8 @@ export async function renderCardsPage(container, { currentUser, refreshApp }) {
         const kb = Math.max(1, Math.round((currentImageData.length * 3) / 4 / 1024));
         statusEl.textContent = currentImageData.startsWith("data:image/")
           ? `Base64 gerado (~${kb} KB) pronto para salvar no banco.`
+          : currentImageData.startsWith("./")
+          ? `Imagem local do projeto (${currentImageData}).`
           : "Imagem via URL externa.";
         clearBtn.hidden = false;
       } else {
@@ -209,11 +211,11 @@ export async function renderCardsPage(container, { currentUser, refreshApp }) {
               </div>
               <div class="field">
                 <label for="upload-image-url">Ou colar URL externa da imagem</label>
-                <input id="upload-image-url" type="url" class="input" value="${
+                <input id="upload-image-url" type="text" inputmode="url" autocomplete="off" class="input" value="${
                   card?.image_url && !card.image_url.startsWith("data:")
                     ? escapeHtml(card.image_url)
                     : ""
-                }" placeholder="https://..." />
+                }" placeholder="https://... ou ./img/nome-da-carta.webp" />
               </div>
             </div>
           </details>
@@ -369,11 +371,11 @@ export async function renderCardsPage(container, { currentUser, refreshApp }) {
               </div>
               <div class="field">
                 <label for="upload-image-url">Ou colar URL externa</label>
-                <input id="upload-image-url" type="url" class="input" value="${
+                <input id="upload-image-url" type="text" inputmode="url" autocomplete="off" class="input" value="${
                   captain?.image_url && !captain.image_url.startsWith("data:")
                     ? escapeHtml(captain.image_url)
                     : ""
-                }" placeholder="https://..." />
+                }" placeholder="https://... ou ./img/nome-da-carta.webp" />
               </div>
             </div>
           </details>

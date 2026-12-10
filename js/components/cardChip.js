@@ -37,7 +37,7 @@ export function renderCardChip(card, { showCost = false } = {}) {
   `;
 }
 
-function renderVisualCardTile(card, { badgeText = null } = {}) {
+function renderVisualCardTile(card, { badgeText = null, showCost = false } = {}) {
   if (!card) {
     return `
       <div class="deck-view-tile">
@@ -50,13 +50,15 @@ function renderVisualCardTile(card, { badgeText = null } = {}) {
   const safeImg = sanitizeImageSrc(card.image_url);
   const displayName = card.name_pt || card.name;
   const variantTag = card.variant ? ` ${escapeHtml(card.variant)}` : "";
+  const fullName = `${displayName}${card.variant ? ` (Variante ${card.variant})` : ""}`;
   const titleText = card.ability_text
-    ? `${displayName} (${rarityLabel(card.rarity)} · Custo ${card.cost}) — ${card.ability_text}`
-    : `${displayName} (${rarityLabel(card.rarity)} · Custo ${card.cost})`;
+    ? `${fullName} (${rarityLabel(card.rarity)} · Custo ${card.cost}) — ${card.ability_text}`
+    : `${fullName} (${rarityLabel(card.rarity)} · Custo ${card.cost})`;
 
   return `
     <div class="deck-view-tile rarity-${escapeHtml(card.rarity)}" title="${escapeHtml(titleText)}">
-      <span class="game-card-tile-cost cost-${card.cost}">${card.cost}</span>
+      ${showCost ? `<span class="game-card-tile-cost cost-${card.cost}">${card.cost}</span>` : ""}
+      ${card.variant ? `<span class="tile-variant-badge" title="Variante ${escapeHtml(card.variant)}">${escapeHtml(card.variant)}</span>` : ""}
       ${badgeText ? `<span class="deck-view-badge">${escapeHtml(badgeText)}</span>` : ""}
       <div class="deck-view-thumb">
         ${
@@ -159,7 +161,7 @@ export function renderWarLoadoutBar(deck, cardMap, captainMap) {
         <div class="loan-card-visual-wrap">
           <span class="badge badge-info" style="font-size:0.68rem;">Carta de Empréstimo</span>
           <div style="width:92px;">
-            ${renderVisualCardTile(loanCard)}
+            ${renderVisualCardTile(loanCard, { showCost: true })}
           </div>
         </div>
       `
@@ -187,7 +189,6 @@ export function renderDeckNineRow(deck, cardMap, captainMap = null) {
         <div class="deck-visual-group">
           <div class="deck-cost-group-header">
             <span>Custo ${g.cost}</span>
-            <span class="cost-pill cost-${g.cost}">${g.cost}</span>
           </div>
           <div class="deck-visual-tiles-row">
             ${g.ids.map((id) => renderVisualCardTile(cardMap.get(id))).join("")}

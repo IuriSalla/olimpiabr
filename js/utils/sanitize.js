@@ -340,7 +340,7 @@ export function validateDeckCards(cardsCost3, cardsCost5, cardsCost8, catalog) {
       if (seenBaseRoots.has(rootId)) {
         return {
           valid: false,
-          error: `Não é permitido usar uma carta base e sua variante juntas ("${card.name_pt || card.name}").`,
+          error: `Não é permitido repetir a mesma carta (base ou variante I/II/III): "${card.name_pt || card.name}"${card.variant ? ` ${card.variant}` : ""} já tem outra versão no deck.`,
         };
       }
       seenBaseRoots.add(rootId);
