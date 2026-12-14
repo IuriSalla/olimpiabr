@@ -15,12 +15,14 @@ import {
   downloadFile,
   escapeHtml,
   formatDateTime,
+  formatFileSize,
   formatNumber,
   formatPointsK,
   fromDatetimeLocalValue,
   getWeekStatus,
   isValidEmail,
   parsePointsK,
+  parseYoutubeEmbedUrl,
   roleBadgeClass,
   roleLabel,
   sanitizeImageSrc,
@@ -77,6 +79,8 @@ export async function renderAdminPage(container, { currentUser, refreshApp }) {
     bossDecks,
     deckSuggestions,
     pendingDeckSuggestions,
+    bossVideos,
+    pendingBossVideos,
     scoreEntries,
     pendingEntries,
   } = ctx;
@@ -98,7 +102,9 @@ export async function renderAdminPage(container, { currentUser, refreshApp }) {
   const adminUsers = players.filter((p) => isAdmin(p));
 
   const totalApprovalsCount =
-    pendingDeckSuggestions.length + (featureFlags.enableScores ? pendingEntries.length : 0);
+    pendingDeckSuggestions.length +
+    pendingBossVideos.length +
+    (featureFlags.enableScores ? pendingEntries.length : 0);
 
   const tabs = [
     { id: "decks", label: "Montar Decks", count: decks.length },
@@ -457,11 +463,15 @@ export async function renderAdminPage(container, { currentUser, refreshApp }) {
   }
 
   // =========================================================================
-  // ABA 2: APROVAÇÕES (SUGESTÕES DE DECKS + PONTUAÇÕES)
+  // ABA 2: APROVAÇÕES (SUGESTÕES DE DECKS + VÍDEOS DAS FASES + PONTUAÇÕES)
   // =========================================================================
   if (rememberedAdminTab === "approvals") {
     const recentReviewed = scoreEntries.filter((s) => s.status !== "pending").slice(0, 10);
     const reviewedSuggestions = deckSuggestions.filter((s) => s.status !== "pending").slice(0, 8);
+    const approvedVideos = (bossVideos || []).filter((v) => v.status === "approved");
+    const totalStorageBytes = (bossVideos || [])
+      .filter((v) => v.source_type === "upload" && v.file_size_bytes)
+      .reduce((sum, v) => sum + Number(v.file_size_bytes || 0), 0);
 
     mount.innerHTML = `
       <div class="page-section">
@@ -569,6 +579,117 @@ export async function renderAdminPage(container, { currentUser, refreshApp }) {
                           s.id
                         )}">Remover</button>
                       </div>
+                    </div>
+                  `;
+                  })
+                  .join("")}
+              </div>
+            </details>
+          `
+              : ""
+          }
+        </div>
+
+        <!-- Vídeos das Fases Pendentes & Gestão de Storage -->
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title">Vídeos das Fases Pendentes (${pendingBossVideos.length})</h2>
+              <p class="card-muted">
+                ${
+                  featureFlags.enablePhaseVideos
+                    ? `Assista à prévia antes de aprovar. Armazenamento usado no Storage: <strong>${
+                        formatFileSize(totalStorageBytes) || "0 KB"
+                      }</strong> (limite gratuito: 1 GB).`
+                    : "O recurso Vídeos das Fases está desabilitado nas Feature Flags (aba Configurações)."
+                }
+              </p>
+            </div>
+          </div>
+
+          ${
+            pendingBossVideos.length === 0
+              ? `<div class="empty-state">Nenhum vídeo aguardando aprovação.</div>`
+              : `
+            <div class="video-grid">
+              ${pendingBossVideos
+                .map((v) => {
+                  const boss = bossMap.get(v.boss_id);
+                  const week = boss ? weekMap.get(boss.week_id) : null;
+                  const meta = boss ? bossMeta(boss.boss_key) : null;
+                  const usedDeck = v.deck_id ? deckMap.get(v.deck_id) : null;
+                  const ytEmbed = v.source_type === "youtube" ? parseYoutubeEmbedUrl(v.video_url) : null;
+                  const safeUrl = sanitizeUrl(v.video_url);
+                  return `
+                  <article class="video-card">
+                    <div class="video-player-wrap">
+                      ${
+                        ytEmbed
+                          ? `<iframe src="${escapeHtml(ytEmbed)}" title="${escapeHtml(v.title)}" loading="lazy" allowfullscreen></iframe>`
+                          : safeUrl
+                          ? `<video controls preload="metadata" playsinline src="${escapeHtml(safeUrl)}"></video>`
+                          : `<div class="empty-state" style="padding:1rem;">Prévia indisponível.</div>`
+                      }
+                    </div>
+                    <div style="display:flex; flex-direction:column; gap:0.35rem;">
+                      <div style="display:flex; flex-wrap:wrap; gap:0.35rem; align-items:center;">
+                        <span class="badge badge-fire">
+                          ${boss ? `Fase ${boss.order} · ` : ""}${
+                    meta ? `${meta.emblem} ${escapeHtml(meta.name)}` : "Chefe"
+                  }
+                        </span>
+                        ${week ? `<span class="badge badge-neutral">${escapeHtml(week.label)}</span>` : ""}
+                        <span class="badge ${v.source_type === "youtube" ? "badge-fire" : "badge-info"}">
+                          ${v.source_type === "youtube" ? "YouTube" : formatFileSize(v.file_size_bytes) || "Upload"}
+                        </span>
+                      </div>
+                      <strong>${escapeHtml(v.title)}</strong>
+                      <div class="card-muted" style="font-size:0.78rem;">
+                        Por <strong>${escapeHtml(v.author || "Jogador")}</strong>
+                        ${usedDeck ? ` · Deck: ${escapeHtml(usedDeck.name)}` : ""}
+                        ${v.points_k !== null && v.points_k !== undefined ? ` · ${formatPointsK(v.points_k)}` : ""}
+                      </div>
+                      ${v.notes ? `<p class="card-muted" style="font-size:0.79rem;">${escapeHtml(v.notes)}</p>` : ""}
+                      <div class="btn-group" style="margin-top:0.25rem;">
+                        <button type="button" class="btn btn-green btn-sm" data-approve-video="${escapeHtml(v.id)}">
+                          ${icon("check", 14)} Aprovar e Publicar
+                        </button>
+                        <button type="button" class="btn btn-danger btn-sm" data-reject-video="${escapeHtml(v.id)}">
+                          ${icon("x", 14)} Rejeitar e Apagar
+                        </button>
+                      </div>
+                    </div>
+                  </article>
+                `;
+                })
+                .join("")}
+            </div>
+          `
+          }
+
+          ${
+            approvedVideos.length > 0
+              ? `
+            <details style="margin-top:0.85rem;">
+              <summary style="cursor:pointer; font-size:0.82rem; color:var(--text-secondary);">
+                Vídeos publicados no painel (${approvedVideos.length}) — clique para gerenciar ou liberar Storage
+              </summary>
+              <div style="display:flex; flex-direction:column; gap:0.45rem; margin-top:0.55rem;">
+                ${approvedVideos
+                  .map((v) => {
+                    const b = bossMap.get(v.boss_id);
+                    const m = b ? bossMeta(b.boss_key) : null;
+                    return `
+                    <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:0.5rem; padding:0.45rem 0.65rem; border:1px solid var(--border-subtle); border-radius:var(--radius-sm);">
+                      <div style="font-size:0.82rem;">
+                        <strong>${escapeHtml(v.title)}</strong>
+                        <span class="card-muted">
+                          · ${m ? `${m.emblem} ${escapeHtml(m.name)}` : ""}
+                          · ${v.source_type === "youtube" ? "YouTube" : formatFileSize(v.file_size_bytes) || "Upload"}
+                          · por ${escapeHtml(v.author || "Jogador")}
+                        </span>
+                      </div>
+                      <button type="button" class="btn btn-danger btn-sm" data-del-admin-video="${escapeHtml(v.id)}">Excluir</button>
                     </div>
                   `;
                   })
@@ -738,6 +859,44 @@ export async function renderAdminPage(container, { currentUser, refreshApp }) {
         await repository.deleteDeckSuggestion(btn.dataset.delSug);
         showToast("Registro removido.", "info");
         await refreshApp();
+      });
+    });
+
+    mount.querySelectorAll("[data-approve-video]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        try {
+          await repository.reviewBossVideo(btn.dataset.approveVideo, "approved");
+          showToast("Vídeo aprovado e publicado na fase!", "success");
+          await refreshApp();
+        } catch (err) {
+          showToast(err.message || "Erro ao aprovar vídeo.", "error");
+        }
+      });
+    });
+
+    mount.querySelectorAll("[data-reject-video]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        if (!window.confirm("Rejeitar e apagar este vídeo do servidor?")) return;
+        try {
+          await repository.deleteBossVideo(btn.dataset.rejectVideo);
+          showToast("Vídeo rejeitado e removido.", "warning");
+          await refreshApp();
+        } catch (err) {
+          showToast(err.message || "Erro ao remover vídeo.", "error");
+        }
+      });
+    });
+
+    mount.querySelectorAll("[data-del-admin-video]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        if (!window.confirm("Excluir este vídeo publicado e liberar espaço no Storage?")) return;
+        try {
+          await repository.deleteBossVideo(btn.dataset.delAdminVideo);
+          showToast("Vídeo excluído.", "warning");
+          await refreshApp();
+        } catch (err) {
+          showToast(err.message || "Erro ao excluir vídeo.", "error");
+        }
       });
     });
 
@@ -1425,6 +1584,18 @@ export async function renderAdminPage(container, { currentUser, refreshApp }) {
             } style="width:18px; height:18px; margin-top:0.15rem; accent-color:var(--brand-green);" />
           </label>
 
+          <label class="filter-pill" style="display:flex; align-items:flex-start; justify-content:space-between; gap:0.75rem; padding:0.75rem 0.9rem; cursor:pointer;">
+            <div>
+              <strong>Vídeos das Fases</strong>
+              <div class="card-muted" style="font-size:0.8rem;">
+                Permite aos jogadores enviar vídeos das fases (upload direto até 25 MB no Supabase Storage ou link YouTube em iframe) com aprovação do Admin antes de publicar.
+              </div>
+            </div>
+            <input type="checkbox" name="enable_phase_videos" ${
+              featureFlags.enablePhaseVideos ? "checked" : ""
+            } style="width:18px; height:18px; margin-top:0.15rem; accent-color:var(--brand-green);" />
+          </label>
+
           <div>
             <button type="submit" class="btn btn-primary btn-sm">${icon("check", 14)} Salvar Feature Flags</button>
           </div>
@@ -1541,6 +1712,7 @@ export async function renderAdminPage(container, { currentUser, refreshApp }) {
         enable_player_auth: Boolean(f.enable_player_auth.checked),
         enable_ranking: Boolean(f.enable_ranking.checked),
         enable_scores: Boolean(f.enable_scores.checked),
+        enable_phase_videos: Boolean(f.enable_phase_videos.checked),
       });
       showToast("Feature Flags atualizadas com sucesso!", "success");
       await refreshApp();

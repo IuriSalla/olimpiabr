@@ -28,7 +28,8 @@ create table if not exists public.club_settings (
   ranking_rule_note text not null default 'Soma da melhor pontuação aprovada de cada membro nos 3 chefes da semana.',
   enable_player_auth boolean not null default false,
   enable_ranking boolean not null default false,
-  enable_scores boolean not null default false
+  enable_scores boolean not null default false,
+  enable_phase_videos boolean not null default false
 );
 
 insert into public.club_settings (id) values (1) on conflict (id) do nothing;
@@ -181,6 +182,23 @@ create table if not exists public.deck_suggestions (
   created_at timestamptz not null default now()
 );
 
+-- 8c. Vídeos das Fases enviados por jogadores (upload Storage ou link YouTube, com aprovação do Admin)
+create table if not exists public.boss_videos (
+  id uuid primary key default gen_random_uuid(),
+  boss_id uuid not null references public.bosses(id) on delete cascade,
+  deck_id uuid references public.decks(id) on delete set null,
+  title text not null,
+  author text not null default 'Jogador',
+  points_k numeric(8,1) check (points_k is null or points_k >= 0),
+  notes text not null default '',
+  source_type text not null check (source_type in ('upload', 'youtube')),
+  video_url text not null,
+  storage_path text,
+  file_size_bytes bigint,
+  status text not null default 'pending' check (status in ('pending', 'approved', 'rejected')),
+  created_at timestamptz not null default now()
+);
+
 -- 9. Lançamentos de pontuação (em K) por chefe
 create table if not exists public.score_entries (
   id uuid primary key default gen_random_uuid(),
@@ -299,6 +317,7 @@ alter table public.bosses enable row level security;
 alter table public.decks enable row level security;
 alter table public.boss_decks enable row level security;
 alter table public.deck_suggestions enable row level security;
+alter table public.boss_videos enable row level security;
 alter table public.score_entries enable row level security;
 alter table public.deck_votes enable row level security;
 
@@ -314,6 +333,7 @@ create policy "Leitura bosses" on public.bosses for select using (true);
 create policy "Leitura decks" on public.decks for select using (true);
 create policy "Leitura boss_decks" on public.boss_decks for select using (true);
 create policy "Leitura deck_suggestions" on public.deck_suggestions for select using (true);
+create policy "Leitura boss_videos" on public.boss_videos for select using (true);
 create policy "Leitura score_entries" on public.score_entries for select using (true);
 create policy "Leitura deck_votes" on public.deck_votes for select using (true);
 

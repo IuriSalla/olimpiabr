@@ -34,6 +34,44 @@ export function sanitizeUrl(rawUrl) {
 }
 
 /**
+ * Extrai o ID de um vídeo do YouTube (watch, youtu.be, shorts, embed)
+ * e retorna a URL segura para iframe (`youtube-nocookie.com/embed/...`) ou null.
+ */
+export function parseYoutubeEmbedUrl(rawUrl) {
+  const safe = sanitizeUrl(rawUrl);
+  if (!safe) return null;
+  try {
+    const u = new URL(safe);
+    const host = u.hostname.replace(/^www\./i, "").toLowerCase();
+    let videoId = null;
+
+    if (host === "youtu.be") {
+      videoId = u.pathname.replace(/^\/+/, "").split("/")[0];
+    } else if (host === "youtube.com" || host === "m.youtube.com" || host === "youtube-nocookie.com") {
+      if (u.pathname === "/watch") {
+        videoId = u.searchParams.get("v");
+      } else if (/^\/(shorts|embed|live)\/([^/?#]+)/i.test(u.pathname)) {
+        videoId = u.pathname.match(/^\/(shorts|embed|live)\/([^/?#]+)/i)[2];
+      }
+    }
+
+    if (videoId && /^[a-zA-Z0-9_-]{11}$/.test(videoId)) {
+      return `https://www.youtube-nocookie.com/embed/${videoId}`;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export function formatFileSize(bytes) {
+  const n = Number(bytes);
+  if (!Number.isFinite(n) || n <= 0) return "";
+  if (n < 1024 * 1024) return `${Math.max(1, Math.round(n / 1024))} KB`;
+  return `${(n / (1024 * 1024)).toFixed(1).replace(".", ",")} MB`;
+}
+
+/**
  * Valida fonte de imagem de carta/capitão aceitando:
  * - Data URI Base64 raster seguro (png, jpeg, jpg, webp, gif — bloqueia svg para evitar XSS)
  * - URL http:// ou https://

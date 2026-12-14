@@ -177,6 +177,7 @@ function normalizeSettings(row) {
       enable_player_auth: false,
       enable_ranking: false,
       enable_scores: false,
+      enable_phase_videos: false,
     };
   }
   return {
@@ -189,6 +190,7 @@ function normalizeSettings(row) {
     enable_player_auth: Boolean(row.enable_player_auth),
     enable_ranking: Boolean(row.enable_ranking),
     enable_scores: Boolean(row.enable_scores),
+    enable_phase_videos: Boolean(row.enable_phase_videos),
   };
 }
 
@@ -423,6 +425,7 @@ export const supabaseAdapter = {
       p_enable_player_auth: Boolean(merged.enable_player_auth),
       p_enable_ranking: Boolean(merged.enable_ranking),
       p_enable_scores: Boolean(merged.enable_scores),
+      p_enable_phase_videos: Boolean(merged.enable_phase_videos),
     });
     return normalizeSettings(updated);
   },
@@ -658,6 +661,118 @@ export const supabaseAdapter = {
       p_token: token,
       p_suggestion_id: suggestionId,
     });
+  },
+
+  // ---------------- VÍDEOS DAS FASES (STORAGE + YOUTUBE) ----------------
+  async getBossVideos(filters = {}) {
+    const parts = ["select=*", "order=created_at.desc"];
+    if (filters.bossId) parts.push(`boss_id=eq.${encodeURIComponent(filters.bossId)}`);
+    if (filters.status) parts.push(`status=eq.${encodeURIComponent(filters.status)}`);
+    return sbGet("boss_videos", parts.join("&"));
+  },
+
+  /**
+   * Faz upload do arquivo de vídeo (.mp4/.webm/.mov, até 25 MB) para o bucket `phase-videos`
+   * do Supabase Storage com acompanhamento real de progresso (%).
+   */
+  uploadBossVideoFile(file, { bossId, onProgress } = {}) {
+    const MAX_BYTES = 25 * 1024 * 1024;
+    const ALLOWED_TYPES = ["video/mp4", "video/webm", "video/quicktime", "video/x-m4v"];
+
+    return new Promise((resolve, reject) => {
+      if (!file) {
+        reject(new Error("Selecione um arquivo de vídeo."));
+        return;
+      }
+      if (file.size > MAX_BYTES) {
+        reject(new Error("O vídeo ultrapassa o limite de 25 MB. Comprima o vídeo ou envie pelo YouTube (Não listado)."));
+        return;
+      }
+      const mime = file.type || "video/mp4";
+      if (!ALLOWED_TYPES.includes(mime) && !/\.(mp4|webm|mov|m4v)$/i.test(file.name || "")) {
+        reject(new Error("Formato não suportado. Use MP4, WebM ou MOV."));
+        return;
+      }
+
+      const ext = (file.name?.split(".").pop() || "mp4").toLowerCase().replace(/[^a-z0-9]/g, "") || "mp4";
+      const safeBoss = String(bossId || "geral").replace(/[^a-z0-9_-]/gi, "");
+      const storagePath = `${safeBoss}/${Date.now()}_${Math.random().toString(36).slice(2, 8)}.${ext}`;
+      const uploadUrl = `${SUPABASE_URL}/storage/v1/object/phase-videos/${storagePath}`;
+      const publicUrl = `${SUPABASE_URL}/storage/v1/object/public/phase-videos/${storagePath}`;
+
+      const xhr = new XMLHttpRequest();
+      xhr.open("POST", uploadUrl, true);
+      xhr.setRequestHeader("apikey", SUPABASE_PUBLISHABLE_KEY);
+      xhr.setRequestHeader("Authorization", `Bearer ${SUPABASE_PUBLISHABLE_KEY}`);
+      xhr.setRequestHeader("Content-Type", mime);
+      xhr.setRequestHeader("x-upsert", "false");
+
+      xhr.upload.onprogress = (evt) => {
+        if (evt.lengthComputable && typeof onProgress === "function") {
+          onProgress(Math.min(100, Math.round((evt.loaded / evt.total) * 100)));
+        }
+      };
+
+      xhr.onload = () => {
+        if (xhr.status >= 200 && xhr.status < 300) {
+          resolve({
+            storage_path: storagePath,
+            video_url: publicUrl,
+            file_size_bytes: file.size,
+          });
+        } else {
+          let msg = `Falha no upload do vídeo (${xhr.status}).`;
+          try {
+            const parsed = JSON.parse(xhr.responseText);
+            if (parsed?.message || parsed?.error) msg = parsed.message || parsed.error;
+          } catch (_) {}
+          reject(new Error(msg));
+        }
+      };
+
+      xhr.onerror = () => reject(new Error("Erro de rede ao enviar o vídeo. Tente novamente."));
+      xhr.send(file);
+    });
+  },
+
+  async submitBossVideo(data) {
+    return sbRpc("player_submit_boss_video", {
+      p_boss_id: data.boss_id,
+      p_title: data.title || "",
+      p_source_type: data.source_type,
+      p_video_url: data.video_url || "",
+      p_deck_id: data.deck_id || null,
+      p_author: data.author || "Jogador",
+      p_points_k: data.points_k !== null && data.points_k !== undefined && data.points_k !== "" ? Number(data.points_k) : null,
+      p_notes: data.notes || "",
+      p_storage_path: data.storage_path || null,
+      p_file_size_bytes: data.file_size_bytes || null,
+    });
+  },
+
+  async reviewBossVideo(videoId, status) {
+    const token = requireAdminToken();
+    return sbRpc("admin_review_boss_video", {
+      p_token: token,
+      p_video_id: videoId,
+      p_status: status,
+    });
+  },
+
+  async deleteBossVideo(videoId) {
+    const token = requireAdminToken();
+    const storagePath = await sbRpc("admin_delete_boss_video", {
+      p_token: token,
+      p_video_id: videoId,
+    });
+    if (storagePath) {
+      await fetch(`${SUPABASE_URL}/storage/v1/object/phase-videos`, {
+        method: "DELETE",
+        headers: headers(),
+        body: JSON.stringify({ prefixes: [storagePath] }),
+      }).catch(() => {});
+    }
+    return true;
   },
 
   // ---------------- DECKS & VÍNCULOS ----------------

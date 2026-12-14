@@ -74,19 +74,21 @@ async function renderApp() {
   setActiveNavRoute(route.navKey);
 
   try {
-    const [clubSettings, players, sessionPlayerId, pendingEntries, pendingSuggestions] =
+    const [clubSettings, players, sessionPlayerId, pendingEntries, pendingSuggestions, pendingVideos] =
       await Promise.all([
         repository.getClubSettings(),
         repository.getPlayers(),
         repository.getCurrentSessionPlayerId(),
         repository.getScoreEntries({ status: "pending" }),
         repository.getDeckSuggestions({ status: "pending" }),
+        repository.getBossVideos({ status: "pending" }),
       ]);
 
     const featureFlags = {
       enablePlayerAuth: Boolean(clubSettings.enable_player_auth),
       enableRanking: Boolean(clubSettings.enable_ranking),
       enableScores: Boolean(clubSettings.enable_scores),
+      enablePhaseVideos: Boolean(clubSettings.enable_phase_videos),
     };
 
     const currentUser = sessionPlayerId
@@ -129,7 +131,9 @@ async function renderApp() {
     }
 
     const totalAdminPending =
-      pendingSuggestions.length + (featureFlags.enableScores ? pendingEntries.length : 0);
+      pendingSuggestions.length +
+      pendingVideos.length +
+      (featureFlags.enableScores ? pendingEntries.length : 0);
 
     renderNavigation({
       activeRoute: route.navKey,

@@ -122,7 +122,8 @@ create or replace function public.admin_update_club_settings(
   p_ranking_rule_note text,
   p_enable_player_auth boolean default null,
   p_enable_ranking boolean default null,
-  p_enable_scores boolean default null
+  p_enable_scores boolean default null,
+  p_enable_phase_videos boolean default null
 )
 returns public.club_settings
 language plpgsql
@@ -146,7 +147,8 @@ begin
       ranking_rule_note = coalesce(p_ranking_rule_note, ''),
       enable_player_auth = coalesce(p_enable_player_auth, enable_player_auth),
       enable_ranking = coalesce(p_enable_ranking, enable_ranking),
-      enable_scores = coalesce(p_enable_scores, enable_scores)
+      enable_scores = coalesce(p_enable_scores, enable_scores),
+      enable_phase_videos = coalesce(p_enable_phase_videos, enable_phase_videos)
   where id = 1
   returning * into v_row;
 
@@ -979,6 +981,121 @@ begin
 end;
 $$;
 
+-- 8c. Vídeos das Fases (Upload Supabase Storage ou Link YouTube + Aprovação Admin)
+create or replace function public.player_submit_boss_video(
+  p_boss_id uuid,
+  p_title text,
+  p_source_type text,
+  p_video_url text,
+  p_deck_id uuid default null,
+  p_author text default 'Jogador',
+  p_points_k numeric default null,
+  p_notes text default '',
+  p_storage_path text default null,
+  p_file_size_bytes bigint default null
+)
+returns public.boss_videos
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_enabled boolean;
+  v_row public.boss_videos;
+begin
+  select enable_phase_videos into v_enabled from public.club_settings where id = 1;
+  if not coalesce(v_enabled, false) then
+    raise exception 'O envio de vídeos das fases está desabilitado nas configurações do clube.';
+  end if;
+
+  if not exists (select 1 from public.bosses where id = p_boss_id) then
+    raise exception 'Chefe da semana não encontrado.';
+  end if;
+  if length(trim(coalesce(p_title, ''))) = 0 then
+    raise exception 'O título do vídeo é obrigatório.';
+  end if;
+  if p_source_type not in ('upload', 'youtube') then
+    raise exception 'Tipo de vídeo inválido.';
+  end if;
+  if length(trim(coalesce(p_video_url, ''))) = 0 then
+    raise exception 'A URL do vídeo é obrigatória.';
+  end if;
+
+  insert into public.boss_videos (
+    boss_id, deck_id, title, author, points_k, notes,
+    source_type, video_url, storage_path, file_size_bytes, status
+  )
+  values (
+    p_boss_id,
+    p_deck_id,
+    trim(p_title),
+    coalesce(nullif(trim(p_author), ''), 'Jogador'),
+    case when p_points_k is not null and p_points_k >= 0 then p_points_k else null end,
+    coalesce(trim(p_notes), ''),
+    p_source_type,
+    trim(p_video_url),
+    nullif(trim(coalesce(p_storage_path, '')), ''),
+    p_file_size_bytes,
+    'pending'
+  )
+  returning * into v_row;
+
+  return v_row;
+end;
+$$;
+
+create or replace function public.admin_review_boss_video(
+  p_token text,
+  p_video_id uuid,
+  p_status text
+)
+returns public.boss_videos
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_row public.boss_videos;
+begin
+  perform public.assert_admin_token(p_token);
+  if p_status not in ('approved', 'rejected') then
+    raise exception 'Situação inválida para revisão de vídeo.';
+  end if;
+
+  update public.boss_videos
+  set status = p_status
+  where id = p_video_id
+  returning * into v_row;
+
+  if v_row.id is null then
+    raise exception 'Vídeo não encontrado.';
+  end if;
+
+  return v_row;
+end;
+$$;
+
+create or replace function public.admin_delete_boss_video(
+  p_token text,
+  p_video_id uuid
+)
+returns text
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_storage_path text;
+begin
+  perform public.assert_admin_token(p_token);
+
+  select storage_path into v_storage_path from public.boss_videos where id = p_video_id;
+  delete from public.boss_videos where id = p_video_id;
+
+  return v_storage_path;
+end;
+$$;
+
 create or replace function public.admin_review_score(
   p_token text,
   p_entry_id uuid,
@@ -1137,7 +1254,7 @@ grant execute on function public.admin_login(text) to anon, authenticated;
 grant execute on function public.admin_logout(text) to anon, authenticated;
 grant execute on function public.admin_check_session(text) to anon, authenticated;
 grant execute on function public.admin_set_password(text, text) to anon, authenticated;
-grant execute on function public.admin_update_club_settings(text, int, int, numeric, numeric, numeric, text, boolean, boolean, boolean) to anon, authenticated;
+grant execute on function public.admin_update_club_settings(text, int, int, numeric, numeric, numeric, text, boolean, boolean, boolean, boolean) to anon, authenticated;
 grant execute on function public.admin_upsert_card(text, text, text, text, int, text, text[], text, text, text, text) to anon, authenticated;
 grant execute on function public.admin_delete_card(text, text) to anon, authenticated;
 grant execute on function public.admin_upsert_captain(text, text, text, text, text, text, text, jsonb) to anon, authenticated;
@@ -1159,6 +1276,9 @@ grant execute on function public.admin_set_boss_decks(text, uuid, uuid[]) to ano
 grant execute on function public.player_submit_deck_suggestion(uuid, text, text, text, text[], text[], text[], text, text, text, text, text, text, text, text) to anon, authenticated;
 grant execute on function public.admin_review_deck_suggestion(text, uuid, text) to anon, authenticated;
 grant execute on function public.admin_delete_deck_suggestion(text, uuid) to anon, authenticated;
+grant execute on function public.player_submit_boss_video(uuid, text, text, text, uuid, text, numeric, text, text, bigint) to anon, authenticated;
+grant execute on function public.admin_review_boss_video(text, uuid, text) to anon, authenticated;
+grant execute on function public.admin_delete_boss_video(text, uuid) to anon, authenticated;
 grant execute on function public.admin_review_score(text, uuid, text, numeric, uuid, text) to anon, authenticated;
 grant execute on function public.player_upsert_score(uuid, uuid, uuid, numeric, uuid, text, text, text) to anon, authenticated;
 grant execute on function public.player_cast_vote(uuid, uuid, uuid) to anon, authenticated;

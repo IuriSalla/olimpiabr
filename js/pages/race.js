@@ -11,7 +11,11 @@ import {
   difficultyLabel,
   escapeHtml,
   formatCountdown,
+  formatFileSize,
+  formatPointsK,
   getWeekStatus,
+  parseYoutubeEmbedUrl,
+  sanitizeUrl,
   tierBadgeClass,
   tierLabel,
   weekStatusBadgeClass,
@@ -20,6 +24,7 @@ import {
 import { canVoteInWeek, isAdmin } from "../utils/permissions.js";
 import { renderDeckNineRow } from "../components/cardChip.js";
 import { openDeckBuilderModal } from "../components/deckBuilderModal.js";
+import { openVideoUploadModal } from "../components/videoUploadModal.js";
 import { showToast } from "../components/toast.js";
 import { icon } from "../components/icons.js";
 
@@ -32,6 +37,7 @@ export async function renderRacePage(container, { currentUser, params, refreshAp
     bossDecks,
     deckVotes,
     deckSuggestions,
+    bossVideos,
     cardCatalog,
     captains,
     currentWeek,
@@ -89,6 +95,20 @@ export async function renderRacePage(container, { currentUser, params, refreshAp
           (s) => s.boss_id === activeBoss.id && s.status === "pending"
         )
       : [];
+
+    const showPhaseVideos = Boolean(featureFlags?.enablePhaseVideos);
+    const approvedVideosForBoss =
+      showPhaseVideos && activeBoss
+        ? (bossVideos || []).filter(
+            (v) => v.boss_id === activeBoss.id && v.status === "approved"
+          )
+        : [];
+    const pendingVideosForBoss =
+      showPhaseVideos && activeBoss
+        ? (bossVideos || []).filter(
+            (v) => v.boss_id === activeBoss.id && v.status === "pending"
+          )
+        : [];
 
     const linkedDecks = activeBoss
       ? bossDecks
@@ -195,6 +215,13 @@ export async function renderRacePage(container, { currentUser, params, refreshAp
               )} — ${escapeHtml(activeBoss.modifier_name)}</h2>
               </div>
               <div class="btn-group">
+                ${
+                  showPhaseVideos
+                    ? `<button type="button" class="btn btn-secondary btn-sm" id="btn-upload-video-hero">
+                        ${icon("upload", 14)} Enviar Vídeo
+                      </button>`
+                    : ""
+                }
                 ${
                   userIsAdmin
                     ? `<a href="#/admin" class="btn btn-secondary btn-sm">Gerenciar no Admin</a>`
@@ -387,6 +414,115 @@ export async function renderRacePage(container, { currentUser, params, refreshAp
             `
             }
           </div>
+
+          ${
+            showPhaseVideos
+              ? `
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h3 class="card-title">Vídeos da Fase (${approvedVideosForBoss.length})</h3>
+                  <p class="card-muted">
+                    Jogadas aprovadas pelo Admin para ${escapeHtml(activeMeta.name)}
+                    ${
+                      pendingVideosForBoss.length > 0
+                        ? ` · ${pendingVideosForBoss.length} aguardando aprovação`
+                        : ""
+                    }
+                  </p>
+                </div>
+                <button type="button" class="btn btn-primary btn-sm" id="btn-upload-video-section">
+                  ${icon("upload", 14)} Enviar Vídeo
+                </button>
+              </div>
+
+              ${
+                approvedVideosForBoss.length === 0
+                  ? `
+                <div class="empty-state">
+                  <p>Nenhum vídeo aprovado para ${escapeHtml(activeMeta.name)} ainda.</p>
+                  <button type="button" class="btn btn-primary btn-sm" id="btn-upload-video-empty">
+                    ${icon("upload", 14)} Enviar primeiro vídeo desta fase
+                  </button>
+                </div>
+              `
+                  : `
+                <div class="video-grid">
+                  ${approvedVideosForBoss
+                    .map((v) => {
+                      const usedDeck = v.deck_id ? deckMap.get(v.deck_id) : null;
+                      const ytEmbed = v.source_type === "youtube" ? parseYoutubeEmbedUrl(v.video_url) : null;
+                      const safeUrl = sanitizeUrl(v.video_url);
+                      return `
+                      <article class="video-card">
+                        <div class="video-player-wrap">
+                          ${
+                            ytEmbed
+                              ? `<iframe
+                                  src="${escapeHtml(ytEmbed)}"
+                                  title="${escapeHtml(v.title)}"
+                                  loading="lazy"
+                                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                                  allowfullscreen
+                                ></iframe>`
+                              : safeUrl
+                              ? `<video controls preload="metadata" playsinline src="${escapeHtml(safeUrl)}"></video>`
+                              : `<div class="empty-state" style="padding:1rem;">Vídeo indisponível.</div>`
+                          }
+                        </div>
+
+                        <div style="display:flex; flex-direction:column; gap:0.35rem;">
+                          <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:0.4rem;">
+                            <strong style="font-size:0.95rem;">${escapeHtml(v.title)}</strong>
+                            <div style="display:flex; flex-wrap:wrap; gap:0.3rem;">
+                              ${
+                                v.points_k !== null && v.points_k !== undefined
+                                  ? `<span class="badge badge-green mono">${formatPointsK(v.points_k)}</span>`
+                                  : ""
+                              }
+                              <span class="badge ${v.source_type === "youtube" ? "badge-fire" : "badge-info"}">
+                                ${v.source_type === "youtube" ? "YouTube" : formatFileSize(v.file_size_bytes) || "Upload"}
+                              </span>
+                            </div>
+                          </div>
+
+                          <div class="card-muted" style="font-size:0.78rem;">
+                            Por <strong>${escapeHtml(v.author || "Jogador")}</strong>
+                            ${usedDeck ? ` · Deck: <strong>${escapeHtml(usedDeck.name)}</strong>` : ""}
+                          </div>
+
+                          ${
+                            v.notes
+                              ? `<p class="card-muted" style="font-size:0.8rem;">${escapeHtml(v.notes)}</p>`
+                              : ""
+                          }
+
+                          <div class="btn-group" style="margin-top:0.2rem;">
+                            ${
+                              v.source_type === "upload" && safeUrl
+                                ? `<a href="${escapeHtml(safeUrl)}" download class="btn btn-secondary btn-sm" target="_blank" rel="noopener noreferrer">${icon("download", 13)} Baixar vídeo</a>`
+                                : safeUrl
+                                ? `<a href="${escapeHtml(safeUrl)}" class="btn btn-secondary btn-sm" target="_blank" rel="noopener noreferrer">${icon("link", 13)} Abrir no YouTube</a>`
+                                : ""
+                            }
+                            ${
+                              userIsAdmin
+                                ? `<button type="button" class="btn btn-danger btn-sm" data-del-video="${escapeHtml(v.id)}">Excluir</button>`
+                                : ""
+                            }
+                          </div>
+                        </div>
+                      </article>
+                    `;
+                    })
+                    .join("")}
+                </div>
+              `
+              }
+            </div>
+          `
+              : ""
+          }
         `
             : ""
         }
@@ -428,6 +564,37 @@ export async function renderRacePage(container, { currentUser, params, refreshAp
 
     container.querySelector("#btn-suggest-deck-hero")?.addEventListener("click", triggerSuggestDeck);
     container.querySelector("#btn-suggest-deck-empty")?.addEventListener("click", triggerSuggestDeck);
+
+    function triggerUploadVideo() {
+      if (!activeBoss) return;
+      openVideoUploadModal({
+        weekBosses,
+        bossDecks,
+        decks,
+        defaultBossId: activeBoss.id,
+        defaultAuthor: currentUser?.nickname || "",
+        onSubmitted: async () => {
+          await refreshApp();
+        },
+      });
+    }
+
+    container.querySelector("#btn-upload-video-hero")?.addEventListener("click", triggerUploadVideo);
+    container.querySelector("#btn-upload-video-section")?.addEventListener("click", triggerUploadVideo);
+    container.querySelector("#btn-upload-video-empty")?.addEventListener("click", triggerUploadVideo);
+
+    container.querySelectorAll("[data-del-video]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        if (!window.confirm("Excluir este vídeo permanentemente?")) return;
+        try {
+          await repository.deleteBossVideo(btn.dataset.delVideo);
+          showToast("Vídeo removido.", "warning");
+          await refreshApp();
+        } catch (err) {
+          showToast(err.message || "Erro ao remover vídeo.", "error");
+        }
+      });
+    });
 
     container.querySelectorAll("[data-tier-filter]").forEach((btn) => {
       btn.addEventListener("click", () => {

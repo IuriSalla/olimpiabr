@@ -214,6 +214,31 @@ export const repository = {
     return ok;
   },
 
+  // ---------------- VÍDEOS DAS FASES ----------------
+  getBossVideos: async (filters = {}) => {
+    const all = await getCached("boss_videos", () => activeAdapter.getBossVideos());
+    let list = all;
+    if (filters.bossId) list = list.filter((v) => v.boss_id === filters.bossId);
+    if (filters.status) list = list.filter((v) => v.status === filters.status);
+    return list;
+  },
+  uploadBossVideoFile: (file, opts) => activeAdapter.uploadBossVideoFile(file, opts),
+  submitBossVideo: async (data) => {
+    const saved = await activeAdapter.submitBossVideo(data);
+    invalidate("boss_videos");
+    return saved;
+  },
+  reviewBossVideo: async (videoId, status) => {
+    const saved = await activeAdapter.reviewBossVideo(videoId, status);
+    invalidate("boss_videos");
+    return saved;
+  },
+  deleteBossVideo: async (videoId) => {
+    const ok = await activeAdapter.deleteBossVideo(videoId);
+    invalidate("boss_videos");
+    return ok;
+  },
+
   // ---------------- DECKS & VÍNCULOS ----------------
   listDecks: () => getCached("decks", () => activeAdapter.listDecks()),
   upsertDeck: async (deck) => {
@@ -304,6 +329,7 @@ export const repository = {
       decks,
       bossDecks,
       deckSuggestions,
+      bossVideos,
       scoreEntries,
       deckVotes,
     ] = await Promise.all([
@@ -318,6 +344,7 @@ export const repository = {
       this.listDecks(),
       this.getBossDecks(),
       this.getDeckSuggestions(),
+      this.getBossVideos(),
       this.getScoreEntries(),
       this.getDeckVotes(),
     ]);
@@ -328,6 +355,7 @@ export const repository = {
       enablePlayerAuth: Boolean(clubSettings.enable_player_auth),
       enableRanking: Boolean(clubSettings.enable_ranking),
       enableScores: Boolean(clubSettings.enable_scores),
+      enablePhaseVideos: Boolean(clubSettings.enable_phase_videos),
     };
 
     const currentWeek =
@@ -343,6 +371,7 @@ export const repository = {
     const approvedEntries = scoreEntries.filter((s) => s.status === "approved");
     const pendingEntries = scoreEntries.filter((s) => s.status === "pending");
     const pendingDeckSuggestions = deckSuggestions.filter((s) => s.status === "pending");
+    const pendingBossVideos = bossVideos.filter((v) => v.status === "pending");
 
     const generalGoals = {
       goal_1_k: Number(clubSettings.goal_1_k) || 100,
@@ -418,6 +447,8 @@ export const repository = {
       bossDecks,
       deckSuggestions,
       pendingDeckSuggestions,
+      bossVideos,
+      pendingBossVideos,
       scoreEntries,
       approvedEntries,
       pendingEntries,
