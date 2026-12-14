@@ -420,6 +420,13 @@ export function openDeckBuilderModal({
                     : ""
                 }
                 <span>${escapeHtml(loanName)}</span>
+                ${
+                  loanCard.variant
+                    ? `<span class="chip-variant-badge" title="Variante ${escapeHtml(
+                        loanCard.variant
+                      )}">${escapeHtml(loanCard.variant)}</span>`
+                    : ""
+                }
               </span>
             `
                 : `<span class="card-muted" style="font-size:0.76rem;">+ Opcional</span>`
@@ -470,7 +477,7 @@ export function openDeckBuilderModal({
         } else {
           items = cardCatalog.filter((c) => {
             if (!q) return true;
-            return `${c.name_pt} ${c.name} ${c.ability_text || ""}`.toLowerCase().includes(q);
+            return `${c.name_pt} ${c.name} ${c.variant ? `variante ${c.variant}` : ""} ${c.ability_text || ""}`.toLowerCase().includes(q);
           });
         }
 
@@ -697,7 +704,7 @@ export function openDeckBuilderModal({
           // Quando há busca por texto ou aba "Todos", busca em todas as cartas (todos os custos)
           if (!q && pickerCost !== "all" && c.cost !== pickerCost) return false;
           if (!q) return true;
-          const hay = `${c.name_pt} ${c.name} ${c.ability_text || ""}`.toLowerCase();
+          const hay = `${c.name_pt} ${c.name} ${c.variant ? `variante ${c.variant}` : ""} ${c.ability_text || ""}`.toLowerCase();
           return hay.includes(q);
         });
 

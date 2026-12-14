@@ -24,15 +24,23 @@ export function renderCardChip(card, { showCost = false } = {}) {
 
   const displayName = card.name_pt || card.name;
   const variantTag = card.variant ? ` ${escapeHtml(card.variant)}` : "";
+  const fullName = `${displayName}${card.variant ? ` (Variante ${card.variant})` : ""}`;
   const titleText = card.ability_text
-    ? `${displayName} (${rarityLabel(card.rarity)} · Custo ${card.cost}) — ${card.ability_text}`
-    : `${displayName} (${rarityLabel(card.rarity)} · Custo ${card.cost})`;
+    ? `${fullName} (${rarityLabel(card.rarity)} · Custo ${card.cost}) — ${card.ability_text}`
+    : `${fullName} (${rarityLabel(card.rarity)} · Custo ${card.cost})`;
 
   return `
     <span class="card-chip rarity-${escapeHtml(card.rarity)}" title="${escapeHtml(titleText)}">
       ${showCost ? `<span class="cost-pill cost-${card.cost}">${card.cost}</span>` : ""}
       ${thumb}
       <span class="card-chip-name">${escapeHtml(displayName)}${variantTag}</span>
+      ${
+        card.variant
+          ? `<span class="chip-variant-badge" title="Variante ${escapeHtml(
+              card.variant
+            )}">${escapeHtml(card.variant)}</span>`
+          : ""
+      }
     </span>
   `;
 }

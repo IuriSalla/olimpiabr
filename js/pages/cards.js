@@ -105,7 +105,9 @@ export async function renderCardsPage(container, { currentUser, refreshApp }) {
   function openCardModal(card = null) {
     const baseCandidates = catalog.filter((c) => !c.variant && c.id !== card?.id);
     const currentTags = new Set(card?.tags || ["dano"]);
-    const displayName = card?.name_pt || card?.name || "";
+    const displayName = card
+      ? `${card.name_pt || card.name || ""}${card.variant ? ` ${card.variant}` : ""}`
+      : "";
 
     openModal({
       title: card ? `Editar Carta — ${displayName}` : "Nova Carta",
@@ -518,7 +520,7 @@ export async function renderCardsPage(container, { currentUser, refreshApp }) {
       if (state.rarity !== "all" && c.rarity !== state.rarity) return false;
       if (state.role !== "all" && !c.tags.includes(state.role)) return false;
       if (q) {
-        const hay = `${c.name_pt} ${c.name} ${c.ability_text}`.toLowerCase();
+        const hay = `${c.name_pt} ${c.name} ${c.variant ? `variante ${c.variant}` : ""} ${c.ability_text}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -656,10 +658,11 @@ export async function renderCardsPage(container, { currentUser, refreshApp }) {
         ${list
           .map((c) => {
             const titlePt = c.name_pt || c.name;
+            const fullName = `${titlePt}${c.variant ? ` (Variante ${c.variant})` : ""}`;
             const safeImg = sanitizeImageSrc(c.image_url);
             return `
             <article class="catalog-card rarity-${escapeHtml(c.rarity)}" title="${escapeHtml(
-              c.ability_text || titlePt
+              c.ability_text ? `${fullName} — ${c.ability_text}` : fullName
             )}">
               <div class="card-art-top">
                 <span class="cost-pill cost-${c.cost}" title="Custo ${c.cost}">
@@ -672,8 +675,15 @@ export async function renderCardsPage(container, { currentUser, refreshApp }) {
 
               <div class="card-art-frame">
                 ${
+                  c.variant
+                    ? `<span class="tile-variant-badge" title="Variante ${escapeHtml(
+                        c.variant
+                      )}">${escapeHtml(c.variant)}</span>`
+                    : ""
+                }
+                ${
                   safeImg
-                    ? `<img src="${escapeHtml(safeImg)}" alt="${escapeHtml(titlePt)}" />`
+                    ? `<img src="${escapeHtml(safeImg)}" alt="${escapeHtml(fullName)}" />`
                     : `<span class="card-art-placeholder">${escapeHtml(
                         cardInitials(titlePt)
                       )}</span>`

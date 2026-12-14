@@ -720,3 +720,20 @@ textarea {
 .game-card-tile.is-blocked:hover {
   transform: none;
 }
+
+.chip-variant-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  padding: 0.02rem 0.32rem;
+  border-radius: 999px;
+  font-size: 0.62rem;
+  font-weight: 800;
+  line-height: 1.3;
+  letter-spacing: 0.02em;
+  color: #1a1206;
+  background: linear-gradient(180deg, #ffd45e, #f5a623);
+  border: 1px solid rgba(0, 0, 0, 0.5);
+  flex-shrink: 0;
+}
