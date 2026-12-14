@@ -59,6 +59,7 @@ export async function renderRacePage(container, { currentUser, params, refreshAp
   let selectedWeekId = currentWeek ? currentWeek.id : weeks[0].id;
   let selectedBossIdOrKey = params?.bossKey || null;
   let selectedTier = "all";
+  let selectedVideoFilter = "all";
   let timerId = null;
 
   const deckMap = new Map(decks.map((d) => [d.id, d]));
@@ -109,6 +110,26 @@ export async function renderRacePage(container, { currentUser, params, refreshAp
             (v) => v.boss_id === activeBoss.id && v.status === "pending"
           )
         : [];
+
+    // Filtros espelhados dos Decks: Todos + cada deck com vídeo aprovado nesta fase
+    const videoDeckFilterOptions = [];
+    const seenVideoDeckIds = new Set();
+    approvedVideosForBoss.forEach((v) => {
+      if (v.deck_id && !seenVideoDeckIds.has(v.deck_id) && deckMap.has(v.deck_id)) {
+        seenVideoDeckIds.add(v.deck_id);
+        videoDeckFilterOptions.push({ id: v.deck_id, label: deckMap.get(v.deck_id).name });
+      }
+    });
+    if (
+      selectedVideoFilter !== "all" &&
+      !videoDeckFilterOptions.some((o) => o.id === selectedVideoFilter)
+    ) {
+      selectedVideoFilter = "all";
+    }
+    const filteredVideosForBoss =
+      selectedVideoFilter === "all"
+        ? approvedVideosForBoss
+        : approvedVideosForBoss.filter((v) => v.deck_id === selectedVideoFilter);
 
     const linkedDecks = activeBoss
       ? bossDecks
@@ -326,6 +347,9 @@ export async function renderRacePage(container, { currentUser, params, refreshAp
                     const count = bossVotes.filter((v) => v.deck_id === deck.id).length;
                     const pct = totalVotes > 0 ? Math.round((count / totalVotes) * 100) : 0;
                     const isMyVote = myVote && myVote.deck_id === deck.id;
+                    const deckVideoCount = showPhaseVideos
+                      ? approvedVideosForBoss.filter((v) => v.deck_id === deck.id).length
+                      : 0;
 
                     return `
                     <article class="deck-card ${isMyVote ? "is-voted" : ""}">
@@ -339,6 +363,15 @@ export async function renderRacePage(container, { currentUser, params, refreshAp
                             <span class="badge ${difficultyBadgeClass(
                               deck.difficulty
                             )}">${difficultyLabel(deck.difficulty)}</span>
+                            ${
+                              deckVideoCount > 0
+                                ? `<button type="button" class="badge badge-info" style="cursor:pointer; border:none;" data-jump-deck-videos="${escapeHtml(
+                                    deck.id
+                                  )}" title="Ver vídeos deste deck">🎬 ${deckVideoCount} vídeo${
+                                    deckVideoCount === 1 ? "" : "s"
+                                  }</button>`
+                                : ""
+                            }
                           </div>
                           <h4 style="font-size:1.05rem;">${escapeHtml(deck.name)}</h4>
                         </div>
@@ -418,44 +451,143 @@ export async function renderRacePage(container, { currentUser, params, refreshAp
           ${
             showPhaseVideos
               ? `
-            <div class="card">
+            <div class="card" id="boss-videos-card">
               <div class="card-header">
                 <div>
-                  <h3 class="card-title">Vídeos da Fase (${approvedVideosForBoss.length})</h3>
+                  <h3 class="card-title">Vídeos Recomendados (${filteredVideosForBoss.length})</h3>
                   <p class="card-muted">
-                    Jogadas aprovadas pelo Admin para ${escapeHtml(activeMeta.name)}
+                    ${
+                      [
+                        featureFlags?.enablePhaseVideosSupabase ? "Upload até 25 MB" : null,
+                        featureFlags?.enablePhaseVideosYoutube ? "YouTube / Shorts" : null,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ") || "Jogadas da fase"
+                    }
                     ${
                       pendingVideosForBoss.length > 0
-                        ? ` · ${pendingVideosForBoss.length} aguardando aprovação`
+                        ? ` · ${pendingVideosForBoss.length} vídeo${
+                            pendingVideosForBoss.length === 1 ? "" : "s"
+                          } em análise`
                         : ""
                     }
                   </p>
                 </div>
-                <button type="button" class="btn btn-primary btn-sm" id="btn-upload-video-section">
-                  ${icon("upload", 14)} Enviar Vídeo
-                </button>
+
+                <div style="display:flex; flex-wrap:wrap; align-items:center; gap:0.5rem;">
+                  ${
+                    videoDeckFilterOptions.length > 0
+                      ? `
+                    <div class="tabs" role="tablist" aria-label="Filtrar vídeos por deck">
+                      <button
+                        type="button"
+                        class="tab-btn ${selectedVideoFilter === "all" ? "is-active" : ""}"
+                        data-video-filter="all"
+                      >Todos</button>
+                      ${videoDeckFilterOptions
+                        .map(
+                          (opt) => `
+                        <button
+                          type="button"
+                          class="tab-btn ${selectedVideoFilter === opt.id ? "is-active" : ""}"
+                          data-video-filter="${escapeHtml(opt.id)}"
+                        >${escapeHtml(opt.label)}</button>
+                      `
+                        )
+                        .join("")}
+                    </div>
+                  `
+                      : ""
+                  }
+                  <button type="button" class="btn btn-primary btn-sm" id="btn-upload-video-section">
+                    ${icon("upload", 14)} Enviar Vídeo
+                  </button>
+                </div>
               </div>
 
               ${
-                approvedVideosForBoss.length === 0
+                filteredVideosForBoss.length === 0
                   ? `
                 <div class="empty-state">
-                  <p>Nenhum vídeo aprovado para ${escapeHtml(activeMeta.name)} ainda.</p>
+                  <p>Nenhum vídeo publicado para ${escapeHtml(activeMeta.name)} ainda.</p>
                   <button type="button" class="btn btn-primary btn-sm" id="btn-upload-video-empty">
                     ${icon("upload", 14)} Enviar primeiro vídeo desta fase
                   </button>
                 </div>
               `
                   : `
-                <div class="video-grid">
-                  ${approvedVideosForBoss
-                    .map((v) => {
+                <div style="display:flex; flex-direction:column; gap:1rem;">
+                  ${filteredVideosForBoss
+                    .map((v, idx) => {
                       const usedDeck = v.deck_id ? deckMap.get(v.deck_id) : null;
-                      const ytEmbed = v.source_type === "youtube" ? parseYoutubeEmbedUrl(v.video_url) : null;
+                      const ytEmbed =
+                        v.source_type === "youtube" ? parseYoutubeEmbedUrl(v.video_url) : null;
                       const safeUrl = sanitizeUrl(v.video_url);
+
                       return `
-                      <article class="video-card">
-                        <div class="video-player-wrap">
+                      <article class="deck-card">
+                        <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:flex-start; gap:0.6rem;">
+                          <div>
+                            <div style="display:flex; flex-wrap:wrap; align-items:center; gap:0.4rem; margin-bottom:0.2rem;">
+                              <span class="mono" style="font-size:0.72rem; font-weight:700; color:var(--brand-fire-bright);">#${
+                                idx + 1
+                              }</span>
+                              ${
+                                usedDeck
+                                  ? `<span class="badge badge-neutral">Deck: ${escapeHtml(
+                                      usedDeck.name
+                                    )}</span>`
+                                  : ""
+                              }
+                              ${
+                                v.points_k !== null && v.points_k !== undefined
+                                  ? `<span class="badge badge-green mono">${formatPointsK(
+                                      v.points_k
+                                    )}</span>`
+                                  : ""
+                              }
+                              <span class="badge ${
+                                v.source_type === "youtube" ? "badge-fire" : "badge-info"
+                              }">
+                                ${
+                                  v.source_type === "youtube"
+                                    ? "YouTube"
+                                    : formatFileSize(v.file_size_bytes) || "Upload"
+                                }
+                              </span>
+                            </div>
+                            <h4 style="font-size:1.05rem;">${escapeHtml(v.title)}</h4>
+                          </div>
+
+                          <div class="btn-group">
+                            ${
+                              v.source_type === "upload" && safeUrl
+                                ? `<a href="${escapeHtml(
+                                    safeUrl
+                                  )}" download class="btn btn-secondary btn-sm" target="_blank" rel="noopener noreferrer">${icon(
+                                    "download",
+                                    13
+                                  )} Baixar vídeo</a>`
+                                : safeUrl
+                                ? `<a href="${escapeHtml(
+                                    safeUrl
+                                  )}" class="btn btn-secondary btn-sm" target="_blank" rel="noopener noreferrer">${icon(
+                                    "link",
+                                    13
+                                  )} Abrir no YouTube</a>`
+                                : ""
+                            }
+                            ${
+                              userIsAdmin
+                                ? `<button type="button" class="btn btn-danger btn-sm" data-del-video="${escapeHtml(
+                                    v.id
+                                  )}">Excluir</button>`
+                                : ""
+                            }
+                          </div>
+                        </div>
+
+                        <div class="video-player-stage">
                           ${
                             ytEmbed
                               ? `<iframe
@@ -466,52 +598,28 @@ export async function renderRacePage(container, { currentUser, params, refreshAp
                                   allowfullscreen
                                 ></iframe>`
                               : safeUrl
-                              ? `<video controls preload="metadata" playsinline src="${escapeHtml(safeUrl)}"></video>`
+                              ? `<video controls preload="metadata" playsinline src="${escapeHtml(
+                                  safeUrl
+                                )}"></video>`
                               : `<div class="empty-state" style="padding:1rem;">Vídeo indisponível.</div>`
                           }
                         </div>
 
-                        <div style="display:flex; flex-direction:column; gap:0.35rem;">
-                          <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:0.4rem;">
-                            <strong style="font-size:0.95rem;">${escapeHtml(v.title)}</strong>
-                            <div style="display:flex; flex-wrap:wrap; gap:0.3rem;">
-                              ${
-                                v.points_k !== null && v.points_k !== undefined
-                                  ? `<span class="badge badge-green mono">${formatPointsK(v.points_k)}</span>`
-                                  : ""
-                              }
-                              <span class="badge ${v.source_type === "youtube" ? "badge-fire" : "badge-info"}">
-                                ${v.source_type === "youtube" ? "YouTube" : formatFileSize(v.file_size_bytes) || "Upload"}
-                              </span>
-                            </div>
-                          </div>
+                        ${
+                          v.notes
+                            ? `<p style="font-size:0.84rem;"><strong>Observações:</strong> <span class="card-muted">${escapeHtml(
+                                v.notes
+                              )}</span></p>`
+                            : ""
+                        }
 
-                          <div class="card-muted" style="font-size:0.78rem;">
-                            Por <strong>${escapeHtml(v.author || "Jogador")}</strong>
-                            ${usedDeck ? ` · Deck: <strong>${escapeHtml(usedDeck.name)}</strong>` : ""}
-                          </div>
-
-                          ${
-                            v.notes
-                              ? `<p class="card-muted" style="font-size:0.8rem;">${escapeHtml(v.notes)}</p>`
-                              : ""
-                          }
-
-                          <div class="btn-group" style="margin-top:0.2rem;">
-                            ${
-                              v.source_type === "upload" && safeUrl
-                                ? `<a href="${escapeHtml(safeUrl)}" download class="btn btn-secondary btn-sm" target="_blank" rel="noopener noreferrer">${icon("download", 13)} Baixar vídeo</a>`
-                                : safeUrl
-                                ? `<a href="${escapeHtml(safeUrl)}" class="btn btn-secondary btn-sm" target="_blank" rel="noopener noreferrer">${icon("link", 13)} Abrir no YouTube</a>`
-                                : ""
-                            }
-                            ${
-                              userIsAdmin
-                                ? `<button type="button" class="btn btn-danger btn-sm" data-del-video="${escapeHtml(v.id)}">Excluir</button>`
-                                : ""
-                            }
-                          </div>
-                        </div>
+                        ${
+                          v.author
+                            ? `<span class="card-muted" style="font-size:0.76rem;">Por ${escapeHtml(
+                                v.author
+                              )}</span>`
+                            : ""
+                        }
                       </article>
                     `;
                     })
@@ -602,6 +710,21 @@ export async function renderRacePage(container, { currentUser, params, refreshAp
       btn.addEventListener("click", () => {
         selectedTier = btn.dataset.tierFilter;
         renderView();
+      });
+    });
+
+    container.querySelectorAll("[data-video-filter]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        selectedVideoFilter = btn.dataset.videoFilter;
+        renderView();
+      });
+    });
+
+    container.querySelectorAll("[data-jump-deck-videos]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        selectedVideoFilter = btn.dataset.jumpDeckVideos;
+        renderView();
+        document.getElementById("boss-videos-card")?.scrollIntoView({ behavior: "smooth" });
       });
     });
 
