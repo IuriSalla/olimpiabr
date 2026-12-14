@@ -573,6 +573,8 @@ export async function renderRacePage(container, { currentUser, params, refreshAp
         decks,
         defaultBossId: activeBoss.id,
         defaultAuthor: currentUser?.nickname || "",
+        allowSupabaseUpload: Boolean(featureFlags?.enablePhaseVideosSupabase),
+        allowYoutubeLink: Boolean(featureFlags?.enablePhaseVideosYoutube),
         onSubmitted: async () => {
           await refreshApp();
         },

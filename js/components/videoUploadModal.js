@@ -25,10 +25,12 @@ export function openVideoUploadModal({
   decks = [],
   defaultBossId = "",
   defaultAuthor = "",
+  allowSupabaseUpload = true,
+  allowYoutubeLink = true,
   onSubmitted,
 }) {
   const deckMap = new Map(decks.map((d) => [d.id, d]));
-  let sourceTab = "upload"; // 'upload' | 'youtube'
+  let sourceTab = allowSupabaseUpload ? "upload" : "youtube";
   let selectedBossId = defaultBossId || weekBosses[0]?.id || "";
   let selectedFile = null;
 
@@ -53,16 +55,22 @@ export function openVideoUploadModal({
           <span>O vídeo enviado fica pendente em <strong>Admin → Aprovações</strong>. Assim que aprovado, aparece na fase para todo o clube assistir ou baixar.</span>
         </div>
 
-        <div class="tabs" role="tablist" aria-label="Modo de envio do vídeo">
-          <button type="button" role="tab" class="tab-btn is-active" data-video-tab="upload">
-            Enviar Arquivo (até 25 MB)
-          </button>
-          <button type="button" role="tab" class="tab-btn" data-video-tab="youtube">
-            Link YouTube / Shorts
-          </button>
-        </div>
+        ${
+          allowSupabaseUpload && allowYoutubeLink
+            ? `
+          <div class="tabs" role="tablist" aria-label="Modo de envio do vídeo">
+            <button type="button" role="tab" class="tab-btn is-active" data-video-tab="upload">
+              Enviar Arquivo (até 25 MB)
+            </button>
+            <button type="button" role="tab" class="tab-btn" data-video-tab="youtube">
+              Link YouTube / Shorts
+            </button>
+          </div>
+        `
+            : ""
+        }
 
-        <div id="video-tab-upload" class="field">
+        <div id="video-tab-upload" class="field" ${sourceTab !== "upload" ? "hidden" : ""}>
           <label for="vid-file">Arquivo de vídeo (MP4, WebM ou MOV — máx. 25 MB) *</label>
           <input
             id="vid-file"
@@ -73,7 +81,11 @@ export function openVideoUploadModal({
             style="padding:0.45rem; font-size:0.82rem;"
           />
           <span id="vid-file-hint" class="field-hint">
-            Dica: para vídeos maiores que 25 MB, suba no YouTube como "Não listado" e use a aba Link YouTube.
+            ${
+              allowYoutubeLink
+                ? 'Dica: para vídeos maiores que 25 MB, suba no YouTube como "Não listado" e use a aba Link YouTube.'
+                : "Tamanho máximo por vídeo: 25 MB (MP4, WebM ou MOV)."
+            }
           </span>
           <div id="vid-progress-wrap" hidden style="margin-top:0.45rem;">
             <div style="display:flex; justify-content:space-between; font-size:0.76rem; margin-bottom:0.2rem;">
@@ -86,7 +98,7 @@ export function openVideoUploadModal({
           </div>
         </div>
 
-        <div id="video-tab-youtube" class="field" hidden>
+        <div id="video-tab-youtube" class="field" ${sourceTab !== "youtube" ? "hidden" : ""}>
           <label for="vid-youtube-url">Link do YouTube ou YouTube Shorts *</label>
           <input
             id="vid-youtube-url"

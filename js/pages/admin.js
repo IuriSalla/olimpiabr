@@ -1586,13 +1586,25 @@ export async function renderAdminPage(container, { currentUser, refreshApp }) {
 
           <label class="filter-pill" style="display:flex; align-items:flex-start; justify-content:space-between; gap:0.75rem; padding:0.75rem 0.9rem; cursor:pointer;">
             <div>
-              <strong>Vídeos das Fases</strong>
+              <strong>Vídeos das Fases — Upload no Supabase (até 25 MB)</strong>
               <div class="card-muted" style="font-size:0.8rem;">
-                Permite aos jogadores enviar vídeos das fases (upload direto até 25 MB no Supabase Storage ou link YouTube em iframe) com aprovação do Admin antes de publicar.
+                Permite aos jogadores subir arquivos de vídeo (.mp4/.webm/.mov até 25 MB) direto para o Supabase Storage (cota gratuita: 1 GB) com aprovação do Admin.
               </div>
             </div>
-            <input type="checkbox" name="enable_phase_videos" ${
-              featureFlags.enablePhaseVideos ? "checked" : ""
+            <input type="checkbox" name="enable_phase_videos_supabase" ${
+              featureFlags.enablePhaseVideosSupabase ? "checked" : ""
+            } style="width:18px; height:18px; margin-top:0.15rem; accent-color:var(--brand-green);" />
+          </label>
+
+          <label class="filter-pill" style="display:flex; align-items:flex-start; justify-content:space-between; gap:0.75rem; padding:0.75rem 0.9rem; cursor:pointer;">
+            <div>
+              <strong>Vídeos das Fases — YouTube / Shorts (iframe)</strong>
+              <div class="card-muted" style="font-size:0.8rem;">
+                Permite aos jogadores enviar links do YouTube ou Shorts embutidos em iframe na fase (sem gastar Storage), com aprovação do Admin.
+              </div>
+            </div>
+            <input type="checkbox" name="enable_phase_videos_youtube" ${
+              featureFlags.enablePhaseVideosYoutube ? "checked" : ""
             } style="width:18px; height:18px; margin-top:0.15rem; accent-color:var(--brand-green);" />
           </label>
 
@@ -1708,11 +1720,15 @@ export async function renderAdminPage(container, { currentUser, refreshApp }) {
     e.preventDefault();
     const f = e.currentTarget;
     try {
+      const supVid = Boolean(f.enable_phase_videos_supabase.checked);
+      const ytVid = Boolean(f.enable_phase_videos_youtube.checked);
       await repository.updateClubSettings({
         enable_player_auth: Boolean(f.enable_player_auth.checked),
         enable_ranking: Boolean(f.enable_ranking.checked),
         enable_scores: Boolean(f.enable_scores.checked),
-        enable_phase_videos: Boolean(f.enable_phase_videos.checked),
+        enable_phase_videos_supabase: supVid,
+        enable_phase_videos_youtube: ytVid,
+        enable_phase_videos: supVid || ytVid,
       });
       showToast("Feature Flags atualizadas com sucesso!", "success");
       await refreshApp();

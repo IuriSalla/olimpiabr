@@ -29,7 +29,9 @@ create table if not exists public.club_settings (
   enable_player_auth boolean not null default false,
   enable_ranking boolean not null default false,
   enable_scores boolean not null default false,
-  enable_phase_videos boolean not null default false
+  enable_phase_videos boolean not null default false,
+  enable_phase_videos_supabase boolean not null default false,
+  enable_phase_videos_youtube boolean not null default false
 );
 
 insert into public.club_settings (id) values (1) on conflict (id) do nothing;

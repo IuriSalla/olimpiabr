@@ -178,8 +178,12 @@ function normalizeSettings(row) {
       enable_ranking: false,
       enable_scores: false,
       enable_phase_videos: false,
+      enable_phase_videos_supabase: false,
+      enable_phase_videos_youtube: false,
     };
   }
+  const supVid = Boolean(row.enable_phase_videos_supabase);
+  const ytVid = Boolean(row.enable_phase_videos_youtube);
   return {
     ...row,
     member_limit: normalizeNumber(row.member_limit, 50),
@@ -190,7 +194,9 @@ function normalizeSettings(row) {
     enable_player_auth: Boolean(row.enable_player_auth),
     enable_ranking: Boolean(row.enable_ranking),
     enable_scores: Boolean(row.enable_scores),
-    enable_phase_videos: Boolean(row.enable_phase_videos),
+    enable_phase_videos_supabase: supVid,
+    enable_phase_videos_youtube: ytVid,
+    enable_phase_videos: supVid || ytVid,
   };
 }
 
@@ -425,7 +431,10 @@ export const supabaseAdapter = {
       p_enable_player_auth: Boolean(merged.enable_player_auth),
       p_enable_ranking: Boolean(merged.enable_ranking),
       p_enable_scores: Boolean(merged.enable_scores),
-      p_enable_phase_videos: Boolean(merged.enable_phase_videos),
+      p_enable_phase_videos:
+        Boolean(merged.enable_phase_videos_supabase) || Boolean(merged.enable_phase_videos_youtube),
+      p_enable_phase_videos_supabase: Boolean(merged.enable_phase_videos_supabase),
+      p_enable_phase_videos_youtube: Boolean(merged.enable_phase_videos_youtube),
     });
     return normalizeSettings(updated);
   },

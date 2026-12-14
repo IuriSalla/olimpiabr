@@ -84,11 +84,15 @@ async function renderApp() {
         repository.getBossVideos({ status: "pending" }),
       ]);
 
+    const enablePhaseVideosSupabase = Boolean(clubSettings.enable_phase_videos_supabase);
+    const enablePhaseVideosYoutube = Boolean(clubSettings.enable_phase_videos_youtube);
     const featureFlags = {
       enablePlayerAuth: Boolean(clubSettings.enable_player_auth),
       enableRanking: Boolean(clubSettings.enable_ranking),
       enableScores: Boolean(clubSettings.enable_scores),
-      enablePhaseVideos: Boolean(clubSettings.enable_phase_videos),
+      enablePhaseVideosSupabase,
+      enablePhaseVideosYoutube,
+      enablePhaseVideos: enablePhaseVideosSupabase || enablePhaseVideosYoutube,
     };
 
     const currentUser = sessionPlayerId

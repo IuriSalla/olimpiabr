@@ -123,7 +123,9 @@ create or replace function public.admin_update_club_settings(
   p_enable_player_auth boolean default null,
   p_enable_ranking boolean default null,
   p_enable_scores boolean default null,
-  p_enable_phase_videos boolean default null
+  p_enable_phase_videos boolean default null,
+  p_enable_phase_videos_supabase boolean default null,
+  p_enable_phase_videos_youtube boolean default null
 )
 returns public.club_settings
 language plpgsql
@@ -132,11 +134,20 @@ set search_path = public
 as $$
 declare
   v_row public.club_settings;
+  v_sup boolean;
+  v_yt boolean;
 begin
   perform public.assert_admin_token(p_token);
   if p_goal_1_k <= 0 or not (p_goal_1_k < p_goal_2_k and p_goal_2_k < p_goal_3_k) then
     raise exception 'As metas gerais devem ser crescentes (Meta 1 < Meta 2 < Meta 3).';
   end if;
+
+  select
+    coalesce(p_enable_phase_videos_supabase, enable_phase_videos_supabase),
+    coalesce(p_enable_phase_videos_youtube, enable_phase_videos_youtube)
+  into v_sup, v_yt
+  from public.club_settings
+  where id = 1;
 
   update public.club_settings
   set member_limit = greatest(1, coalesce(p_member_limit, 50)),
@@ -148,7 +159,9 @@ begin
       enable_player_auth = coalesce(p_enable_player_auth, enable_player_auth),
       enable_ranking = coalesce(p_enable_ranking, enable_ranking),
       enable_scores = coalesce(p_enable_scores, enable_scores),
-      enable_phase_videos = coalesce(p_enable_phase_videos, enable_phase_videos)
+      enable_phase_videos_supabase = v_sup,
+      enable_phase_videos_youtube = v_yt,
+      enable_phase_videos = coalesce(p_enable_phase_videos, (v_sup or v_yt))
   where id = 1
   returning * into v_row;
 
@@ -1000,12 +1013,23 @@ security definer
 set search_path = public
 as $$
 declare
-  v_enabled boolean;
+  v_sup_enabled boolean;
+  v_yt_enabled boolean;
   v_row public.boss_videos;
 begin
-  select enable_phase_videos into v_enabled from public.club_settings where id = 1;
-  if not coalesce(v_enabled, false) then
-    raise exception 'O envio de vídeos das fases está desabilitado nas configurações do clube.';
+  select enable_phase_videos_supabase, enable_phase_videos_youtube
+  into v_sup_enabled, v_yt_enabled
+  from public.club_settings
+  where id = 1;
+
+  if p_source_type not in ('upload', 'youtube') then
+    raise exception 'Tipo de vídeo inválido.';
+  end if;
+  if p_source_type = 'upload' and not coalesce(v_sup_enabled, false) then
+    raise exception 'O envio de vídeos por upload no Supabase está desabilitado nas configurações.';
+  end if;
+  if p_source_type = 'youtube' and not coalesce(v_yt_enabled, false) then
+    raise exception 'O envio de vídeos via YouTube está desabilitado nas configurações.';
   end if;
 
   if not exists (select 1 from public.bosses where id = p_boss_id) then
@@ -1013,9 +1037,6 @@ begin
   end if;
   if length(trim(coalesce(p_title, ''))) = 0 then
     raise exception 'O título do vídeo é obrigatório.';
-  end if;
-  if p_source_type not in ('upload', 'youtube') then
-    raise exception 'Tipo de vídeo inválido.';
   end if;
   if length(trim(coalesce(p_video_url, ''))) = 0 then
     raise exception 'A URL do vídeo é obrigatória.';
@@ -1254,7 +1275,7 @@ grant execute on function public.admin_login(text) to anon, authenticated;
 grant execute on function public.admin_logout(text) to anon, authenticated;
 grant execute on function public.admin_check_session(text) to anon, authenticated;
 grant execute on function public.admin_set_password(text, text) to anon, authenticated;
-grant execute on function public.admin_update_club_settings(text, int, int, numeric, numeric, numeric, text, boolean, boolean, boolean, boolean) to anon, authenticated;
+grant execute on function public.admin_update_club_settings(text, int, int, numeric, numeric, numeric, text, boolean, boolean, boolean, boolean, boolean, boolean) to anon, authenticated;
 grant execute on function public.admin_upsert_card(text, text, text, text, int, text, text[], text, text, text, text) to anon, authenticated;
 grant execute on function public.admin_delete_card(text, text) to anon, authenticated;
 grant execute on function public.admin_upsert_captain(text, text, text, text, text, text, text, jsonb) to anon, authenticated;

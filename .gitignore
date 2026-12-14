@@ -1,0 +1,9 @@
+# Segredos locais e credenciais (nunca enviar ao GitHub público)
+client_secret*.json
+.env
+.env.*
+smtp/
+supabase/backup.sql
+olimpiabr.txt
+.vscode/
+node_modules/
