@@ -1598,9 +1598,9 @@ export async function renderAdminPage(container, { currentUser, refreshApp }) {
 
           <label class="filter-pill" style="display:flex; align-items:flex-start; justify-content:space-between; gap:0.75rem; padding:0.75rem 0.9rem; cursor:pointer;">
             <div>
-              <strong>Vídeos das Fases — YouTube / Shorts (iframe)</strong>
+              <strong>Vídeos das Fases — Upload automático no YouTube (embutido)</strong>
               <div class="card-muted" style="font-size:0.8rem;">
-                Permite aos jogadores enviar links do YouTube ou Shorts embutidos em iframe na fase (sem gastar Storage), com aprovação do Admin.
+                Permite aos jogadores subir arquivos de vídeo (até 250 MB) direto para o canal do YouTube via API (sem gastar Storage), rodando embutido na fase após aprovação do Admin.
               </div>
             </div>
             <input type="checkbox" name="enable_phase_videos_youtube" ${

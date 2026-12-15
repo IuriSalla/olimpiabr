@@ -1,8 +1,9 @@
 /**
  * Modal de envio de Vídeo da Fase (Guerra de Clubes):
- * - Aba 1: Upload direto de arquivo (.mp4, .webm, .mov — até 25 MB) para o Supabase Storage
- *   com barra de progresso em tempo real.
- * - Aba 2: Link do YouTube / Shorts (embutido via iframe sem ocupar cota de Storage).
+ * - Modo YouTube (API Resumable Upload via Edge Function): jogador sobe o arquivo
+ *   direto do celular/PC (até 250 MB) -> vai para o YouTube do clube e roda embutido (iframe).
+ *   Também aceita colar um link existente como opção secundária.
+ * - Modo Supabase Storage: upload direto até 25 MB com player HTML5 + botão Baixar.
  * Todos os vídeos enviados aguardam aprovação em Admin → Aprovações.
  */
 
@@ -17,7 +18,8 @@ import {
 import { openModal, closeModal } from "./modal.js";
 import { showToast } from "./toast.js";
 
-const MAX_VIDEO_BYTES = 25 * 1024 * 1024;
+const MAX_SUPABASE_BYTES = 25 * 1024 * 1024;
+const MAX_YOUTUBE_BYTES = 250 * 1024 * 1024;
 
 export function openVideoUploadModal({
   weekBosses = [],
@@ -30,7 +32,8 @@ export function openVideoUploadModal({
   onSubmitted,
 }) {
   const deckMap = new Map(decks.map((d) => [d.id, d]));
-  let sourceTab = allowSupabaseUpload ? "upload" : "youtube";
+  // Prioriza YouTube (upload direto até 250 MB sem gastar Storage) quando ambos estão ativos
+  let sourceTab = allowYoutubeLink ? "youtube" : "upload";
   let selectedBossId = defaultBossId || weekBosses[0]?.id || "";
   let selectedFile = null;
 
@@ -52,26 +55,33 @@ export function openVideoUploadModal({
     bodyHtml: `
       <form id="video-upload-form" class="form-grid">
         <div class="alert alert-info" style="font-size:0.8rem;">
-          <span>O vídeo enviado fica pendente em <strong>Admin → Aprovações</strong>. Assim que aprovado, aparece na fase para todo o clube assistir ou baixar.</span>
+          <span>Selecione o vídeo da sua jogada. Após a aprovação em <strong>Admin → Aprovações</strong>, ele fica disponível embutido na página do chefe para todo o clube.</span>
         </div>
 
         ${
           allowSupabaseUpload && allowYoutubeLink
             ? `
-          <div class="tabs" role="tablist" aria-label="Modo de envio do vídeo">
-            <button type="button" role="tab" class="tab-btn is-active" data-video-tab="upload">
-              Enviar Arquivo (até 25 MB)
+          <div class="tabs" role="tablist" aria-label="Destino do upload do vídeo">
+            <button type="button" role="tab" class="tab-btn is-active" data-video-tab="youtube">
+              Enviar para YouTube (até 250 MB)
             </button>
-            <button type="button" role="tab" class="tab-btn" data-video-tab="youtube">
-              Link YouTube / Shorts
+            <button type="button" role="tab" class="tab-btn" data-video-tab="upload">
+              Enviar para Supabase (até 25 MB)
             </button>
           </div>
         `
             : ""
         }
 
-        <div id="video-tab-upload" class="field" ${sourceTab !== "upload" ? "hidden" : ""}>
-          <label for="vid-file">Arquivo de vídeo (MP4, WebM ou MOV — máx. 25 MB) *</label>
+        <!-- Upload de arquivo (funciona tanto para YouTube quanto para Supabase Storage) -->
+        <div class="field">
+          <label for="vid-file" id="vid-file-label">
+            ${
+              sourceTab === "youtube"
+                ? "Arquivo de vídeo para subir no YouTube (MP4, WebM ou MOV — máx. 250 MB) *"
+                : "Arquivo de vídeo para Supabase (MP4, WebM ou MOV — máx. 25 MB) *"
+            }
+          </label>
           <input
             id="vid-file"
             name="video_file"
@@ -82,11 +92,12 @@ export function openVideoUploadModal({
           />
           <span id="vid-file-hint" class="field-hint">
             ${
-              allowYoutubeLink
-                ? 'Dica: para vídeos maiores que 25 MB, suba no YouTube como "Não listado" e use a aba Link YouTube.'
-                : "Tamanho máximo por vídeo: 25 MB (MP4, WebM ou MOV)."
+              sourceTab === "youtube"
+                ? "O vídeo é enviado direto ao canal do clube no YouTube (Não listado) e roda embutido no app."
+                : "O vídeo é salvo no Supabase Storage e pode ser assistido no app ou baixado."
             }
           </span>
+
           <div id="vid-progress-wrap" hidden style="margin-top:0.45rem;">
             <div style="display:flex; justify-content:space-between; font-size:0.76rem; margin-bottom:0.2rem;">
               <span id="vid-progress-label" class="card-muted">Enviando vídeo…</span>
@@ -98,19 +109,22 @@ export function openVideoUploadModal({
           </div>
         </div>
 
-        <div id="video-tab-youtube" class="field" ${sourceTab !== "youtube" ? "hidden" : ""}>
-          <label for="vid-youtube-url">Link do YouTube ou YouTube Shorts *</label>
-          <input
-            id="vid-youtube-url"
-            name="youtube_url"
-            type="url"
-            class="input"
-            placeholder="https://youtu.be/... ou https://youtube.com/shorts/..."
-          />
-          <span class="field-hint">
-            Suba como <strong>Não listado</strong> ou <strong>Público</strong> no YouTube para abrir direto no player do painel (custo zero de armazenamento).
-          </span>
-        </div>
+        <!-- Opção secundária caso o jogador já tenha subido no YouTube manualmente -->
+        <details id="vid-yt-link-fallback" ${sourceTab !== "youtube" ? "hidden" : ""}>
+          <summary style="cursor:pointer; font-size:0.8rem; color:var(--text-secondary);">
+            + Já tem um link do YouTube publicado? Colar link (opcional)
+          </summary>
+          <div class="field" style="margin-top:0.5rem;">
+            <label for="vid-youtube-url">Link do YouTube</label>
+            <input
+              id="vid-youtube-url"
+              name="youtube_url"
+              type="url"
+              class="input"
+              placeholder="https://youtu.be/... ou https://youtube.com/watch?v=..."
+            />
+          </div>
+        </details>
 
         <div class="form-grid cols-2">
           <div class="field">
@@ -185,10 +199,10 @@ export function openVideoUploadModal({
       </form>
     `,
     onMount(dialog) {
-      const uploadPane = dialog.querySelector("#video-tab-upload");
-      const youtubePane = dialog.querySelector("#video-tab-youtube");
+      const fileLabel = dialog.querySelector("#vid-file-label");
       const fileInput = dialog.querySelector("#vid-file");
       const fileHint = dialog.querySelector("#vid-file-hint");
+      const ytFallback = dialog.querySelector("#vid-yt-link-fallback");
       const progressWrap = dialog.querySelector("#vid-progress-wrap");
       const progressBar = dialog.querySelector("#vid-progress-bar");
       const progressPct = dialog.querySelector("#vid-progress-pct");
@@ -197,14 +211,28 @@ export function openVideoUploadModal({
       const deckSelect = dialog.querySelector("#vid-deck");
       const submitBtn = dialog.querySelector("#btn-submit-video");
 
+      function updateModeHints() {
+        const isYt = sourceTab === "youtube";
+        if (fileLabel) {
+          fileLabel.textContent = isYt
+            ? "Arquivo de vídeo para subir no YouTube (MP4, WebM ou MOV — máx. 250 MB) *"
+            : "Arquivo de vídeo para Supabase (MP4, WebM ou MOV — máx. 25 MB) *";
+        }
+        if (ytFallback) ytFallback.hidden = !isYt;
+        if (!selectedFile && fileHint) {
+          fileHint.textContent = isYt
+            ? "O vídeo é enviado direto ao canal do clube no YouTube (Não listado) e roda embutido no app."
+            : "O vídeo é salvo no Supabase Storage e pode ser assistido no app ou baixado.";
+        }
+      }
+
       dialog.querySelectorAll("[data-video-tab]").forEach((tab) => {
         tab.addEventListener("click", () => {
           sourceTab = tab.dataset.videoTab;
           dialog.querySelectorAll("[data-video-tab]").forEach((t) => {
             t.classList.toggle("is-active", t.dataset.videoTab === sourceTab);
           });
-          if (uploadPane) uploadPane.hidden = sourceTab !== "upload";
-          if (youtubePane) youtubePane.hidden = sourceTab !== "youtube";
+          updateModeHints();
         });
       });
 
@@ -217,12 +245,14 @@ export function openVideoUploadModal({
         const file = e.target.files?.[0] || null;
         selectedFile = file;
         if (!file) {
-          if (fileHint) fileHint.textContent = "Selecione um arquivo MP4, WebM ou MOV (até 25 MB).";
+          updateModeHints();
           return;
         }
-        if (file.size > MAX_VIDEO_BYTES) {
+        const maxBytes = sourceTab === "youtube" ? MAX_YOUTUBE_BYTES : MAX_SUPABASE_BYTES;
+        if (file.size > maxBytes) {
+          const limitLabel = sourceTab === "youtube" ? "250 MB" : "25 MB";
           showToast(
-            `Arquivo muito grande (${formatFileSize(file.size)}). Limite: 25 MB. Use a aba Link YouTube.`,
+            `Arquivo muito grande (${formatFileSize(file.size)}). Limite neste modo: ${limitLabel}.`,
             "error",
             5000
           );
@@ -247,6 +277,11 @@ export function openVideoUploadModal({
           return;
         }
 
+        const bossObj = weekBosses.find((b) => b.id === bossId);
+        const bossName = bossObj ? bossMeta(bossObj.boss_key).name : "Chefe";
+        const deckName = f.deck_id?.value ? deckMap.get(f.deck_id.value)?.name || "" : "";
+        const authorName = (f.author?.value || defaultAuthor || "Jogador").trim();
+
         let videoUrl = "";
         let storagePath = null;
         let fileSizeBytes = null;
@@ -260,8 +295,13 @@ export function openVideoUploadModal({
               if (submitBtn) submitBtn.disabled = false;
               return;
             }
+            if (selectedFile.size > MAX_SUPABASE_BYTES) {
+              showToast("Limite do Supabase Storage é 25 MB. Troque para a aba YouTube.", "error");
+              if (submitBtn) submitBtn.disabled = false;
+              return;
+            }
             if (progressWrap) progressWrap.hidden = false;
-            if (progressLabel) progressLabel.textContent = "Enviando vídeo para o servidor…";
+            if (progressLabel) progressLabel.textContent = "Enviando vídeo para o Supabase…";
             const uploaded = await repository.uploadBossVideoFile(selectedFile, {
               bossId,
               onProgress: (pct) => {
@@ -272,23 +312,52 @@ export function openVideoUploadModal({
             videoUrl = uploaded.video_url;
             storagePath = uploaded.storage_path;
             fileSizeBytes = uploaded.file_size_bytes;
-            if (progressLabel) progressLabel.textContent = "Registrando vídeo para aprovação…";
           } else {
-            const rawYt = (f.youtube_url?.value || "").trim();
-            const embedUrl = parseYoutubeEmbedUrl(rawYt);
-            if (!embedUrl) {
-              showToast("Informe um link válido do YouTube ou YouTube Shorts.", "error");
+            const rawYtLink = (f.youtube_url?.value || "").trim();
+            if (selectedFile) {
+              if (progressWrap) progressWrap.hidden = false;
+              if (progressLabel) progressLabel.textContent = "Enviando vídeo para o YouTube…";
+              const ytDesc = [
+                `Clube Olímpia BR — Plants on Fire`,
+                `Chefe: ${bossName}`,
+                deckName ? `Deck: ${deckName}` : "",
+                parsedPointsK !== null ? `Pontuação: ${parsedPointsK}K` : "",
+                `Jogador: ${authorName}`,
+                f.notes?.value ? `\n${f.notes.value.trim()}` : "",
+              ]
+                .filter(Boolean)
+                .join("\n");
+
+              const uploadedYt = await repository.uploadBossVideoToYoutube(selectedFile, {
+                title: `[Olímpia BR · ${bossName}] ${title}`,
+                description: ytDesc,
+                onProgress: (pct) => {
+                  if (progressBar) progressBar.style.width = `${pct}%`;
+                  if (progressPct) progressPct.textContent = `${pct}%`;
+                },
+              });
+              videoUrl = uploadedYt.video_url;
+              fileSizeBytes = uploadedYt.file_size_bytes;
+            } else if (rawYtLink) {
+              if (!parseYoutubeEmbedUrl(rawYtLink)) {
+                showToast("Link do YouTube inválido.", "error");
+                if (submitBtn) submitBtn.disabled = false;
+                return;
+              }
+              videoUrl = rawYtLink;
+            } else {
+              showToast("Selecione um arquivo de vídeo para enviar ao YouTube.", "warning");
               if (submitBtn) submitBtn.disabled = false;
               return;
             }
-            videoUrl = rawYt;
           }
 
+          if (progressLabel) progressLabel.textContent = "Registrando vídeo para aprovação…";
           await repository.submitBossVideo({
             boss_id: bossId,
             deck_id: f.deck_id?.value || null,
             title,
-            author: (f.author?.value || defaultAuthor || "Jogador").trim(),
+            author: authorName,
             points_k: parsedPointsK,
             notes: f.notes?.value || "",
             source_type: sourceTab,
@@ -299,13 +368,13 @@ export function openVideoUploadModal({
 
           closeModal();
           showToast(
-            "Vídeo enviado! Assim que o Admin aprovar, aparecerá na fase para o time.",
+            "Vídeo enviado! Assim que o Admin aprovar, ficará disponível embutido na fase.",
             "success",
             4500
           );
           if (typeof onSubmitted === "function") await onSubmitted();
         } catch (err) {
-          showToast(err.message || "Erro ao enviar vídeo.", "error");
+          showToast(err.message || "Erro ao enviar vídeo.", "error", 5500);
           if (submitBtn) submitBtn.disabled = false;
           if (progressWrap) progressWrap.hidden = true;
         }

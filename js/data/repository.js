@@ -223,6 +223,7 @@ export const repository = {
     return list;
   },
   uploadBossVideoFile: (file, opts) => activeAdapter.uploadBossVideoFile(file, opts),
+  uploadBossVideoToYoutube: (file, opts) => activeAdapter.uploadBossVideoToYoutube(file, opts),
   submitBossVideo: async (data) => {
     const saved = await activeAdapter.submitBossVideo(data);
     invalidate("boss_videos");

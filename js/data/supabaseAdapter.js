@@ -744,6 +744,83 @@ export const supabaseAdapter = {
     });
   },
 
+  /**
+   * Inicia sessão Resumable Upload via Edge Function segura (`youtube-upload-init`)
+   * e envia o arquivo de vídeo direto para o YouTube com barra de progresso real.
+   */
+  async uploadBossVideoToYoutube(file, { title, description = "", onProgress } = {}) {
+    const MAX_BYTES = 250 * 1024 * 1024;
+    if (!file) throw new Error("Selecione um arquivo de vídeo.");
+    if (file.size > MAX_BYTES) {
+      throw new Error("O vídeo ultrapassa o limite de 250 MB.");
+    }
+    const mime = file.type || "video/mp4";
+
+    // 1. Pede a URL temporária de upload resumable para a Edge Function (secrets ficam no servidor)
+    const initRes = await fetch(`${SUPABASE_URL}/functions/v1/youtube-upload-init`, {
+      method: "POST",
+      headers: headers(),
+      body: JSON.stringify({
+        title: String(title || "Jogada Olímpia BR").trim(),
+        description: String(description || "").trim(),
+        mimeType: mime,
+        fileSize: file.size,
+      }),
+    });
+
+    const initText = await initRes.text();
+    let initData = null;
+    try {
+      initData = initText ? JSON.parse(initText) : null;
+    } catch (_) {}
+
+    if (!initRes.ok || !initData?.uploadUrl) {
+      throw new Error(
+        initData?.error ||
+          `Não foi possível iniciar o upload no YouTube (${initRes.status}). Verifique se a Edge Function youtube-upload-init está publicada e configurada.`
+      );
+    }
+
+    // 2. Faz PUT do vídeo direto para o Google/YouTube com acompanhamento de progresso
+    return new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open("PUT", initData.uploadUrl, true);
+      xhr.setRequestHeader("Content-Type", mime);
+
+      xhr.upload.onprogress = (evt) => {
+        if (evt.lengthComputable && typeof onProgress === "function") {
+          onProgress(Math.min(100, Math.round((evt.loaded / evt.total) * 100)));
+        }
+      };
+
+      xhr.onload = () => {
+        if (xhr.status >= 200 && xhr.status < 300) {
+          try {
+            const ytJson = JSON.parse(xhr.responseText || "{}");
+            const videoId = ytJson?.id;
+            if (!videoId) {
+              reject(new Error("YouTube finalizou o envio mas não retornou o ID do vídeo."));
+              return;
+            }
+            resolve({
+              video_id: videoId,
+              video_url: `https://youtu.be/${videoId}`,
+              file_size_bytes: file.size,
+            });
+          } catch {
+            reject(new Error("Resposta inesperada do YouTube após upload."));
+          }
+        } else {
+          reject(new Error(`Falha ao enviar vídeo para o YouTube (${xhr.status}).`));
+        }
+      };
+
+      xhr.onerror = () =>
+        reject(new Error("Erro de rede ao enviar vídeo para o YouTube. Tente novamente."));
+      xhr.send(file);
+    });
+  },
+
   async submitBossVideo(data) {
     return sbRpc("player_submit_boss_video", {
       p_boss_id: data.boss_id,
