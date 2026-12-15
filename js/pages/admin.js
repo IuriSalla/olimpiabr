@@ -97,14 +97,25 @@ export async function renderAdminPage(container, { currentUser, refreshApp }) {
   const videoMap = new Map((bossVideos || []).map((v) => [v.id, v]));
   const approvedVideos = (bossVideos || []).filter((v) => v.status === "approved");
 
+  // Apenas chefes de semanas Ativas ou Agendadas (exclui semanas encerradas/inativas)
+  const activeOrUpcomingWeekIds = new Set(
+    weeks
+      .filter((w) => {
+        const st = getWeekStatus(w);
+        return st === "active" || st === "upcoming";
+      })
+      .map((w) => w.id)
+  );
+  const linkableBosses = bosses.filter((b) => activeOrUpcomingWeekIds.has(b.week_id));
+
   if (!rememberedWeekId || !weeks.some((w) => w.id === rememberedWeekId)) {
     rememberedWeekId = ctx.currentWeek?.id || weeks[0]?.id || null;
   }
-  if (!rememberedBossIdForDecks || !bosses.some((b) => b.id === rememberedBossIdForDecks)) {
-    rememberedBossIdForDecks = ctx.currentWeekBosses[0]?.id || bosses[0]?.id || null;
+  if (!rememberedBossIdForDecks || !linkableBosses.some((b) => b.id === rememberedBossIdForDecks)) {
+    rememberedBossIdForDecks = linkableBosses[0]?.id || null;
   }
-  if (!rememberedBossIdForVideos || !bosses.some((b) => b.id === rememberedBossIdForVideos)) {
-    rememberedBossIdForVideos = ctx.currentWeekBosses[0]?.id || bosses[0]?.id || null;
+  if (!rememberedBossIdForVideos || !linkableBosses.some((b) => b.id === rememberedBossIdForVideos)) {
+    rememberedBossIdForVideos = linkableBosses[0]?.id || null;
   }
 
   const adminUsers = players.filter((p) => isAdmin(p));
@@ -256,16 +267,22 @@ export async function renderAdminPage(container, { currentUser, refreshApp }) {
               <h2 class="card-title">Vincular Decks aos Chefes</h2>
               <p class="card-muted">Arraste ou use ↑ / ↓ para definir a ordem de prioridade exibida na Corrida.</p>
             </div>
-            <select id="admin-link-boss-select" class="select" style="width:auto; min-width:250px;">
-              ${bosses
-                .map((b) => {
-                  const w = weekMap.get(b.week_id);
-                  const m = bossMeta(b.boss_key);
-                  return `<option value="${escapeHtml(b.id)}" ${
-                    b.id === rememberedBossIdForDecks ? "selected" : ""
-                  }>${escapeHtml(w ? w.label : "")} · ${m.shortName}</option>`;
-                })
-                .join("")}
+            <select id="admin-link-boss-select" class="select" style="width:auto; min-width:250px;" ${
+              linkableBosses.length === 0 ? "disabled" : ""
+            }>
+              ${
+                linkableBosses.length === 0
+                  ? `<option value="">Nenhuma semana ativa ou agendada</option>`
+                  : linkableBosses
+                      .map((b) => {
+                        const w = weekMap.get(b.week_id);
+                        const m = bossMeta(b.boss_key);
+                        return `<option value="${escapeHtml(b.id)}" ${
+                          b.id === rememberedBossIdForDecks ? "selected" : ""
+                        }>${escapeHtml(w ? w.label : "")} · F${b.order} ${m.shortName}</option>`;
+                      })
+                      .join("")
+              }
             </select>
           </div>
 
@@ -631,16 +648,22 @@ export async function renderAdminPage(container, { currentUser, refreshApp }) {
               <h2 class="card-title">Vincular Vídeos aos Chefes</h2>
               <p class="card-muted">Reutilize o mesmo vídeo em quantos chefes quiser. Arraste ou use ↑ / ↓ para definir a ordem exibida para o jogador.</p>
             </div>
-            <select id="admin-link-video-boss-select" class="select" style="width:auto; min-width:250px;">
-              ${bosses
-                .map((b) => {
-                  const w = weekMap.get(b.week_id);
-                  const m = bossMeta(b.boss_key);
-                  return `<option value="${escapeHtml(b.id)}" ${
-                    b.id === rememberedBossIdForVideos ? "selected" : ""
-                  }>${escapeHtml(w ? w.label : "")} · F${b.order} ${m.shortName}</option>`;
-                })
-                .join("")}
+            <select id="admin-link-video-boss-select" class="select" style="width:auto; min-width:250px;" ${
+              linkableBosses.length === 0 ? "disabled" : ""
+            }>
+              ${
+                linkableBosses.length === 0
+                  ? `<option value="">Nenhuma semana ativa ou agendada</option>`
+                  : linkableBosses
+                      .map((b) => {
+                        const w = weekMap.get(b.week_id);
+                        const m = bossMeta(b.boss_key);
+                        return `<option value="${escapeHtml(b.id)}" ${
+                          b.id === rememberedBossIdForVideos ? "selected" : ""
+                        }>${escapeHtml(w ? w.label : "")} · F${b.order} ${m.shortName}</option>`;
+                      })
+                      .join("")
+              }
             </select>
           </div>
 
