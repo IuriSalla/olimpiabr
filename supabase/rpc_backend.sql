@@ -877,7 +877,7 @@ as $$
 declare
   v_row public.deck_suggestions;
 begin
-  if not exists (select 1 from public.bosses where id = p_boss_id) then
+  if p_boss_id is not null and not exists (select 1 from public.bosses where id = p_boss_id) then
     raise exception 'Chefe da semana não encontrado.';
   end if;
   if length(trim(coalesce(p_name, ''))) = 0 then
@@ -1032,7 +1032,7 @@ begin
     raise exception 'O envio de vídeos via YouTube está desabilitado nas configurações.';
   end if;
 
-  if not exists (select 1 from public.bosses where id = p_boss_id) then
+  if p_boss_id is not null and not exists (select 1 from public.bosses where id = p_boss_id) then
     raise exception 'Chefe da semana não encontrado.';
   end if;
   if length(trim(coalesce(p_title, ''))) = 0 then
@@ -1077,6 +1077,7 @@ set search_path = public
 as $$
 declare
   v_row public.boss_videos;
+  v_next_priority int;
 begin
   perform public.assert_admin_token(p_token);
   if p_status not in ('approved', 'rejected') then
@@ -1092,7 +1093,85 @@ begin
     raise exception 'Vídeo não encontrado.';
   end if;
 
+  -- Ao aprovar, vincula automaticamente ao chefe sugerido (pode depois vincular a outros chefes também)
+  if p_status = 'approved' and v_row.boss_id is not null then
+    select coalesce(max(priority), 0) + 1 into v_next_priority
+    from public.boss_video_links
+    where boss_id = v_row.boss_id;
+
+    insert into public.boss_video_links (boss_id, video_id, priority)
+    values (v_row.boss_id, v_row.id, v_next_priority)
+    on conflict (boss_id, video_id) do nothing;
+  end if;
+
   return v_row;
+end;
+$$;
+
+create or replace function public.admin_update_boss_video(
+  p_token text,
+  p_video_id uuid,
+  p_title text,
+  p_deck_id uuid default null,
+  p_author text default 'Jogador',
+  p_points_k numeric default null,
+  p_notes text default ''
+)
+returns public.boss_videos
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_row public.boss_videos;
+begin
+  perform public.assert_admin_token(p_token);
+  if length(trim(coalesce(p_title, ''))) = 0 then
+    raise exception 'O título do vídeo é obrigatório.';
+  end if;
+
+  update public.boss_videos
+  set title = trim(p_title),
+      deck_id = p_deck_id,
+      author = coalesce(nullif(trim(p_author), ''), 'Jogador'),
+      points_k = case when p_points_k is not null and p_points_k >= 0 then p_points_k else null end,
+      notes = coalesce(trim(p_notes), '')
+  where id = p_video_id
+  returning * into v_row;
+
+  if v_row.id is null then
+    raise exception 'Vídeo não encontrado.';
+  end if;
+
+  return v_row;
+end;
+$$;
+
+create or replace function public.admin_set_boss_video_links(
+  p_token text,
+  p_boss_id uuid,
+  p_video_ids uuid[]
+)
+returns setof public.boss_video_links
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_idx int;
+begin
+  perform public.assert_admin_token(p_token);
+  delete from public.boss_video_links where boss_id = p_boss_id;
+
+  if p_video_ids is not null and array_length(p_video_ids, 1) > 0 then
+    for v_idx in 1..array_length(p_video_ids, 1) loop
+      insert into public.boss_video_links (boss_id, video_id, priority)
+      values (p_boss_id, p_video_ids[v_idx], v_idx)
+      on conflict (boss_id, video_id) do nothing;
+    end loop;
+  end if;
+
+  return query select * from public.boss_video_links where boss_id = p_boss_id order by priority asc;
 end;
 $$;
 
@@ -1299,6 +1378,8 @@ grant execute on function public.admin_review_deck_suggestion(text, uuid, text) 
 grant execute on function public.admin_delete_deck_suggestion(text, uuid) to anon, authenticated;
 grant execute on function public.player_submit_boss_video(uuid, text, text, text, uuid, text, numeric, text, text, bigint) to anon, authenticated;
 grant execute on function public.admin_review_boss_video(text, uuid, text) to anon, authenticated;
+grant execute on function public.admin_update_boss_video(text, uuid, text, uuid, text, numeric, text) to anon, authenticated;
+grant execute on function public.admin_set_boss_video_links(text, uuid, uuid[]) to anon, authenticated;
 grant execute on function public.admin_delete_boss_video(text, uuid) to anon, authenticated;
 grant execute on function public.admin_review_score(text, uuid, text, numeric, uuid, text) to anon, authenticated;
 grant execute on function public.player_upsert_score(uuid, uuid, uuid, numeric, uuid, text, text, text) to anon, authenticated;

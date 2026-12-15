@@ -231,12 +231,26 @@ export const repository = {
   },
   reviewBossVideo: async (videoId, status) => {
     const saved = await activeAdapter.reviewBossVideo(videoId, status);
+    invalidate("boss_videos", "boss_video_links");
+    return saved;
+  },
+  updateBossVideo: async (data) => {
+    const saved = await activeAdapter.updateBossVideo(data);
     invalidate("boss_videos");
+    return saved;
+  },
+  getBossVideoLinks: async (bossId = null) => {
+    const list = await getCached("boss_video_links", () => activeAdapter.getBossVideoLinks());
+    return bossId ? list.filter((l) => l.boss_id === bossId) : list;
+  },
+  setBossVideoLinks: async (bossId, orderedVideoIds) => {
+    const saved = await activeAdapter.setBossVideoLinks(bossId, orderedVideoIds);
+    invalidate("boss_video_links");
     return saved;
   },
   deleteBossVideo: async (videoId) => {
     const ok = await activeAdapter.deleteBossVideo(videoId);
-    invalidate("boss_videos");
+    invalidate("boss_videos", "boss_video_links");
     return ok;
   },
 
@@ -331,6 +345,7 @@ export const repository = {
       bossDecks,
       deckSuggestions,
       bossVideos,
+      bossVideoLinks,
       scoreEntries,
       deckVotes,
     ] = await Promise.all([
@@ -346,6 +361,7 @@ export const repository = {
       this.getBossDecks(),
       this.getDeckSuggestions(),
       this.getBossVideos(),
+      this.getBossVideoLinks(),
       this.getScoreEntries(),
       this.getDeckVotes(),
     ]);
@@ -453,6 +469,7 @@ export const repository = {
       deckSuggestions,
       pendingDeckSuggestions,
       bossVideos,
+      bossVideoLinks,
       pendingBossVideos,
       scoreEntries,
       approvedEntries,

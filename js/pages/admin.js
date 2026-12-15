@@ -38,6 +38,7 @@ import {
 } from "../utils/sanitize.js";
 import { openModal, closeModal } from "../components/modal.js";
 import { openDeckBuilderModal } from "../components/deckBuilderModal.js";
+import { openVideoUploadModal } from "../components/videoUploadModal.js";
 import { renderDeckNineRow } from "../components/cardChip.js";
 import { showToast } from "../components/toast.js";
 import { icon } from "../components/icons.js";
@@ -45,6 +46,7 @@ import { icon } from "../components/icons.js";
 let rememberedAdminTab = "decks";
 let rememberedWeekId = null;
 let rememberedBossIdForDecks = null;
+let rememberedBossIdForVideos = null;
 
 export async function renderAdminPage(container, { currentUser, refreshApp }) {
   if (!isAdmin(currentUser)) {
@@ -80,6 +82,7 @@ export async function renderAdminPage(container, { currentUser, refreshApp }) {
     deckSuggestions,
     pendingDeckSuggestions,
     bossVideos,
+    bossVideoLinks,
     pendingBossVideos,
     scoreEntries,
     pendingEntries,
@@ -91,12 +94,17 @@ export async function renderAdminPage(container, { currentUser, refreshApp }) {
   const weekMap = new Map(weeks.map((w) => [w.id, w]));
   const bossMap = new Map(bosses.map((b) => [b.id, b]));
   const deckMap = new Map(decks.map((d) => [d.id, d]));
+  const videoMap = new Map((bossVideos || []).map((v) => [v.id, v]));
+  const approvedVideos = (bossVideos || []).filter((v) => v.status === "approved");
 
   if (!rememberedWeekId || !weeks.some((w) => w.id === rememberedWeekId)) {
     rememberedWeekId = ctx.currentWeek?.id || weeks[0]?.id || null;
   }
   if (!rememberedBossIdForDecks || !bosses.some((b) => b.id === rememberedBossIdForDecks)) {
     rememberedBossIdForDecks = ctx.currentWeekBosses[0]?.id || bosses[0]?.id || null;
+  }
+  if (!rememberedBossIdForVideos || !bosses.some((b) => b.id === rememberedBossIdForVideos)) {
+    rememberedBossIdForVideos = ctx.currentWeekBosses[0]?.id || bosses[0]?.id || null;
   }
 
   const adminUsers = players.filter((p) => isAdmin(p));
@@ -108,6 +116,7 @@ export async function renderAdminPage(container, { currentUser, refreshApp }) {
 
   const tabs = [
     { id: "decks", label: "Montar Decks", count: decks.length },
+    { id: "videos", label: "Vídeos", count: approvedVideos.length },
     { id: "approvals", label: "Aprovações", count: totalApprovalsCount },
     { id: "weeks", label: "Semanas & Chefes", count: weeks.length },
     { id: "players", label: "Jogadores", count: memberPlayers.length },
@@ -458,6 +467,455 @@ export async function renderAdminPage(container, { currentUser, refreshApp }) {
         showToast("Deck excluído.", "warning");
         await refreshApp();
       });
+    });
+    return;
+  }
+
+  // =========================================================================
+  // ABA 1B: VÍDEOS DO CLUBE & VINCULAR VÍDEOS AOS CHEFES (ESPELHO DOS DECKS)
+  // =========================================================================
+  if (rememberedAdminTab === "videos") {
+    let workingVideoIds = (bossVideoLinks || [])
+      .filter((vl) => vl.boss_id === rememberedBossIdForVideos)
+      .sort((a, b) => a.priority - b.priority)
+      .map((vl) => vl.video_id)
+      .filter((id) => videoMap.has(id) && videoMap.get(id).status === "approved");
+
+    const totalStorageBytes = (bossVideos || [])
+      .filter((v) => v.source_type === "upload" && v.file_size_bytes)
+      .reduce((sum, v) => sum + Number(v.file_size_bytes || 0), 0);
+
+    mount.innerHTML = `
+      <div class="page-section">
+        <!-- Biblioteca de Vídeos (vinculados ao Deck; reutilizáveis em vários chefes) -->
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title">Vídeos do Clube (${approvedVideos.length})</h2>
+              <p class="card-muted">
+                Vídeos vinculados aos decks podem ser reutilizados em qualquer chefe da semana abaixo.
+                ${
+                  totalStorageBytes > 0
+                    ? ` · Storage usado: <strong>${formatFileSize(totalStorageBytes)}</strong>`
+                    : ""
+                }
+              </p>
+            </div>
+            ${
+              featureFlags.enablePhaseVideos
+                ? `<button type="button" class="btn btn-primary btn-sm" id="btn-admin-upload-video">${icon(
+                    "upload",
+                    14
+                  )} Enviar Vídeo</button>`
+                : `<span class="badge badge-neutral">Ative uma flag de vídeo em Configurações</span>`
+            }
+          </div>
+
+          ${
+            approvedVideos.length === 0
+              ? `
+            <div class="empty-state">
+              <p>Nenhum vídeo aprovado na biblioteca ainda.</p>
+              ${
+                pendingBossVideos.length > 0
+                  ? `<span class="card-muted" style="font-size:0.82rem;">Há ${pendingBossVideos.length} vídeo(s) aguardando aprovação na aba <strong>Aprovações</strong>.</span>`
+                  : ""
+              }
+            </div>
+          `
+              : `
+            <div style="display:flex; flex-direction:column; gap:0.85rem;">
+              ${approvedVideos
+                .map((v) => {
+                  const usedDeck = v.deck_id ? deckMap.get(v.deck_id) : null;
+                  const linkedBossNames = (bossVideoLinks || [])
+                    .filter((l) => l.video_id === v.id)
+                    .map((l) => {
+                      const b = bossMap.get(l.boss_id);
+                      if (!b) return null;
+                      const m = bossMeta(b.boss_key);
+                      return `${m.emblem} ${m.shortName}`;
+                    })
+                    .filter(Boolean);
+                  const ytEmbed =
+                    v.source_type === "youtube" ? parseYoutubeEmbedUrl(v.video_url) : null;
+                  const safeUrl = sanitizeUrl(v.video_url);
+
+                  return `
+                  <div class="deck-card">
+                    <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:0.5rem;">
+                      <div style="display:flex; flex-wrap:wrap; align-items:center; gap:0.45rem;">
+                        <strong>${escapeHtml(v.title)}</strong>
+                        ${
+                          usedDeck
+                            ? `<span class="badge badge-neutral">Deck: ${escapeHtml(
+                                usedDeck.name
+                              )}</span>`
+                            : `<span class="badge badge-warning">Sem deck vinculado</span>`
+                        }
+                        ${
+                          v.points_k !== null && v.points_k !== undefined
+                            ? `<span class="badge badge-green mono">${formatPointsK(
+                                v.points_k
+                              )}</span>`
+                            : ""
+                        }
+                        <span class="badge ${
+                          v.source_type === "youtube" ? "badge-fire" : "badge-info"
+                        }">
+                          ${
+                            v.source_type === "youtube"
+                              ? "YouTube"
+                              : formatFileSize(v.file_size_bytes) || "Upload"
+                          }
+                        </span>
+                      </div>
+                      <div class="btn-group">
+                        <button type="button" class="btn btn-secondary btn-sm" data-edit-video="${escapeHtml(
+                          v.id
+                        )}">Editar</button>
+                        <button type="button" class="btn btn-danger btn-sm" data-del-lib-video="${escapeHtml(
+                          v.id
+                        )}">Excluir</button>
+                      </div>
+                    </div>
+
+                    <div class="card-muted" style="font-size:0.78rem;">
+                      Por <strong>${escapeHtml(v.author || "Jogador")}</strong>
+                      ${
+                        linkedBossNames.length > 0
+                          ? ` · Vinculado em: ${linkedBossNames.join(", ")}`
+                          : " · Não vinculado a nenhum chefe ainda"
+                      }
+                    </div>
+
+                    ${
+                      v.notes
+                        ? `<p class="card-muted" style="font-size:0.8rem;">${escapeHtml(
+                            v.notes
+                          )}</p>`
+                        : ""
+                    }
+
+                    <details>
+                      <summary style="cursor:pointer; font-size:0.8rem; color:var(--text-secondary);">
+                        ▶ Visualizar vídeo
+                      </summary>
+                      <div class="video-player-stage" style="margin-top:0.5rem;">
+                        ${
+                          ytEmbed
+                            ? `<iframe src="${escapeHtml(ytEmbed)}" title="${escapeHtml(
+                                v.title
+                              )}" loading="lazy" allowfullscreen></iframe>`
+                            : safeUrl
+                            ? `<video controls preload="metadata" playsinline src="${escapeHtml(
+                                safeUrl
+                              )}"></video>`
+                            : ""
+                        }
+                      </div>
+                    </details>
+                  </div>
+                `;
+                })
+                .join("")}
+            </div>
+          `
+          }
+        </div>
+
+        <!-- Vincular Vídeos aos Chefes (mesma mecânica de Vincular Decks aos Chefes) -->
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title">Vincular Vídeos aos Chefes</h2>
+              <p class="card-muted">Reutilize o mesmo vídeo em quantos chefes quiser. Arraste ou use ↑ / ↓ para definir a ordem exibida para o jogador.</p>
+            </div>
+            <select id="admin-link-video-boss-select" class="select" style="width:auto; min-width:250px;">
+              ${bosses
+                .map((b) => {
+                  const w = weekMap.get(b.week_id);
+                  const m = bossMeta(b.boss_key);
+                  return `<option value="${escapeHtml(b.id)}" ${
+                    b.id === rememberedBossIdForVideos ? "selected" : ""
+                  }>${escapeHtml(w ? w.label : "")} · F${b.order} ${m.shortName}</option>`;
+                })
+                .join("")}
+            </select>
+          </div>
+
+          <div class="toolbar" style="margin-bottom:0.85rem;">
+            <select id="add-video-to-boss-select" class="select" style="flex:1 1 220px;"></select>
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-add-video-link" ${
+              approvedVideos.length === 0 ? "disabled" : ""
+            }>${icon("plus", 14)} Vincular</button>
+            <button type="button" class="btn btn-green btn-sm" id="btn-save-video-order">${icon(
+              "check",
+              14
+            )} Salvar ordem</button>
+          </div>
+
+          <div id="sortable-videos-mount" class="sortable-list"></div>
+        </div>
+      </div>
+    `;
+
+    const sortableMount = mount.querySelector("#sortable-videos-mount");
+    const addSelect = mount.querySelector("#add-video-to-boss-select");
+    let dragSrcIndex = null;
+
+    function renderSortableVideos() {
+      const available = approvedVideos.filter((v) => !workingVideoIds.includes(v.id));
+      addSelect.innerHTML =
+        available.length === 0
+          ? `<option value="">${
+              approvedVideos.length === 0
+                ? "Aprove ou envie um vídeo acima primeiro"
+                : "Todos os vídeos já vinculados a este chefe"
+            }</option>`
+          : available
+              .map((v) => {
+                const dk = v.deck_id ? deckMap.get(v.deck_id) : null;
+                return `<option value="${escapeHtml(v.id)}">${escapeHtml(v.title)}${
+                  dk ? ` (${escapeHtml(dk.name)})` : ""
+                }</option>`;
+              })
+              .join("");
+
+      if (!workingVideoIds.length) {
+        sortableMount.innerHTML = `<div class="empty-state" style="padding:1.25rem;">Nenhum vídeo vinculado a este chefe.</div>`;
+        return;
+      }
+
+      sortableMount.innerHTML = workingVideoIds
+        .map((id, idx) => {
+          const v = videoMap.get(id);
+          const dk = v?.deck_id ? deckMap.get(v.deck_id) : null;
+          return `
+          <div class="sortable-item" draggable="true" data-vdrag-idx="${idx}">
+            <div style="display:flex; align-items:center; gap:0.6rem; min-width:0;">
+              <span class="drag-handle">${icon("grip", 16)}</span>
+              <span class="badge badge-fire mono">#${idx + 1}</span>
+              <strong style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escapeHtml(
+                v ? v.title : "Vídeo"
+              )}</strong>
+              ${
+                dk
+                  ? `<span class="badge badge-neutral">${escapeHtml(dk.name)}</span>`
+                  : ""
+              }
+            </div>
+            <div class="btn-group">
+              <button type="button" class="btn btn-ghost btn-icon" data-vmove-up="${idx}" ${
+            idx === 0 ? "disabled" : ""
+          } aria-label="Subir">↑</button>
+              <button type="button" class="btn btn-ghost btn-icon" data-vmove-down="${idx}" ${
+            idx === workingVideoIds.length - 1 ? "disabled" : ""
+          } aria-label="Descer">↓</button>
+              <button type="button" class="btn btn-danger btn-icon" data-vunlink-idx="${idx}" aria-label="Remover">${icon(
+            "x",
+            14
+          )}</button>
+            </div>
+          </div>
+        `;
+        })
+        .join("");
+
+      sortableMount.querySelectorAll(".sortable-item").forEach((item) => {
+        item.addEventListener("dragstart", () => {
+          dragSrcIndex = Number(item.dataset.vdragIdx);
+          item.classList.add("is-dragging");
+        });
+        item.addEventListener("dragend", () => {
+          item.classList.remove("is-dragging");
+          dragSrcIndex = null;
+        });
+        item.addEventListener("dragover", (e) => e.preventDefault());
+        item.addEventListener("drop", (e) => {
+          e.preventDefault();
+          const targetIdx = Number(item.dataset.vdragIdx);
+          if (dragSrcIndex === null || dragSrcIndex === targetIdx) return;
+          const [moved] = workingVideoIds.splice(dragSrcIndex, 1);
+          workingVideoIds.splice(targetIdx, 0, moved);
+          renderSortableVideos();
+        });
+      });
+
+      sortableMount.querySelectorAll("[data-vmove-up]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const i = Number(btn.dataset.vmoveUp);
+          if (i > 0) {
+            [workingVideoIds[i - 1], workingVideoIds[i]] = [
+              workingVideoIds[i],
+              workingVideoIds[i - 1],
+            ];
+            renderSortableVideos();
+          }
+        });
+      });
+      sortableMount.querySelectorAll("[data-vmove-down]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const i = Number(btn.dataset.vmoveDown);
+          if (i < workingVideoIds.length - 1) {
+            [workingVideoIds[i + 1], workingVideoIds[i]] = [
+              workingVideoIds[i],
+              workingVideoIds[i + 1],
+            ];
+            renderSortableVideos();
+          }
+        });
+      });
+      sortableMount.querySelectorAll("[data-vunlink-idx]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          workingVideoIds.splice(Number(btn.dataset.vunlinkIdx), 1);
+          renderSortableVideos();
+        });
+      });
+    }
+
+    function openEditVideoModal(v) {
+      openModal({
+        title: `Editar Vídeo — ${v.title}`,
+        bodyHtml: `
+          <form id="edit-video-modal-form" class="form-grid">
+            <div class="field">
+              <label for="ev-title">Título do vídeo *</label>
+              <input id="ev-title" name="title" class="input" required value="${escapeHtml(
+                v.title
+              )}" />
+            </div>
+            <div class="field">
+              <label for="ev-deck">Deck vinculado</label>
+              <select id="ev-deck" name="deck_id" class="select">
+                <option value="">Sem deck vinculado</option>
+                ${decks
+                  .map(
+                    (d) => `
+                  <option value="${escapeHtml(d.id)}" ${
+                      v.deck_id === d.id ? "selected" : ""
+                    }>${escapeHtml(d.name)}</option>
+                `
+                  )
+                  .join("")}
+              </select>
+            </div>
+            <div class="form-grid cols-2">
+              <div class="field">
+                <label for="ev-author">Autor</label>
+                <input id="ev-author" name="author" class="input" value="${escapeHtml(
+                  v.author || ""
+                )}" />
+              </div>
+              <div class="field">
+                <label for="ev-points">Pontuação (em K, opcional)</label>
+                <input id="ev-points" name="points_k" class="input mono" value="${
+                  v.points_k !== null && v.points_k !== undefined ? escapeHtml(v.points_k) : ""
+                }" placeholder="Ex.: 68" />
+              </div>
+            </div>
+            <div class="field">
+              <label for="ev-notes">Observações</label>
+              <textarea id="ev-notes" name="notes" class="textarea" style="min-height:56px;">${escapeHtml(
+                v.notes || ""
+              )}</textarea>
+            </div>
+            <div class="modal-footer">
+              <button type="button" class="btn btn-ghost" data-close-modal>Cancelar</button>
+              <button type="submit" class="btn btn-primary">Salvar Vídeo</button>
+            </div>
+          </form>
+        `,
+        onMount(dialog) {
+          dialog.querySelector("#edit-video-modal-form").addEventListener("submit", async (e) => {
+            e.preventDefault();
+            const f = e.currentTarget;
+            const rawPts = (f.points_k?.value || "").trim();
+            const parsedPts = rawPts ? parsePointsK(rawPts) : null;
+            if (rawPts && parsedPts === null) {
+              showToast('Pontuação inválida. Ex.: "68" ou "68000".', "error");
+              return;
+            }
+            try {
+              await repository.updateBossVideo({
+                id: v.id,
+                title: f.title.value,
+                deck_id: f.deck_id.value || null,
+                author: f.author.value || "Jogador",
+                points_k: parsedPts,
+                notes: f.notes.value || "",
+              });
+              closeModal();
+              showToast("Vídeo atualizado!", "success");
+              await refreshApp();
+            } catch (err) {
+              showToast(err.message || "Erro ao atualizar vídeo.", "error");
+            }
+          });
+        },
+      });
+    }
+
+    renderSortableVideos();
+
+    mount.querySelector("#btn-admin-upload-video")?.addEventListener("click", () => {
+      openVideoUploadModal({
+        weekBosses: ctx.currentWeekBosses,
+        bossDecks,
+        decks,
+        defaultBossId: rememberedBossIdForVideos || ctx.currentWeekBosses[0]?.id || "",
+        defaultAuthor: currentUser.nickname,
+        allowSupabaseUpload: Boolean(featureFlags?.enablePhaseVideosSupabase),
+        allowYoutubeLink: Boolean(featureFlags?.enablePhaseVideosYoutube),
+        onSubmitted: async () => {
+          await refreshApp();
+        },
+      });
+    });
+
+    mount.querySelectorAll("[data-edit-video]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const v = videoMap.get(btn.dataset.editVideo);
+        if (v) openEditVideoModal(v);
+      });
+    });
+
+    mount.querySelectorAll("[data-del-lib-video]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const v = videoMap.get(btn.dataset.delLibVideo);
+        if (!v || !window.confirm(`Excluir o vídeo "${v.title}"?`)) return;
+        try {
+          await repository.deleteBossVideo(v.id);
+          showToast("Vídeo excluído.", "warning");
+          await refreshApp();
+        } catch (err) {
+          showToast(err.message || "Erro ao excluir vídeo.", "error");
+        }
+      });
+    });
+
+    mount.querySelector("#admin-link-video-boss-select")?.addEventListener("change", (e) => {
+      rememberedBossIdForVideos = e.target.value;
+      renderAdminPage(container, { currentUser, refreshApp });
+    });
+
+    mount.querySelector("#btn-add-video-link")?.addEventListener("click", () => {
+      const id = addSelect.value;
+      if (id && !workingVideoIds.includes(id)) {
+        workingVideoIds.push(id);
+        renderSortableVideos();
+      }
+    });
+
+    mount.querySelector("#btn-save-video-order")?.addEventListener("click", async () => {
+      if (!rememberedBossIdForVideos) return;
+      try {
+        await repository.setBossVideoLinks(rememberedBossIdForVideos, workingVideoIds);
+        showToast("Ordem dos vídeos salva para este chefe.", "success");
+        await refreshApp();
+      } catch (err) {
+        showToast(err.message || "Erro ao salvar vínculos dos vídeos.", "error");
+      }
     });
     return;
   }

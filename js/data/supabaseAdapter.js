@@ -845,6 +845,38 @@ export const supabaseAdapter = {
     });
   },
 
+  async updateBossVideo(data) {
+    const token = requireAdminToken();
+    return sbRpc("admin_update_boss_video", {
+      p_token: token,
+      p_video_id: data.id,
+      p_title: data.title || "",
+      p_deck_id: data.deck_id || null,
+      p_author: data.author || "Jogador",
+      p_points_k:
+        data.points_k !== null && data.points_k !== undefined && data.points_k !== ""
+          ? Number(data.points_k)
+          : null,
+      p_notes: data.notes || "",
+    });
+  },
+
+  async getBossVideoLinks(bossId = null) {
+    const q = bossId
+      ? `boss_id=eq.${encodeURIComponent(bossId)}&select=*&order=priority.asc`
+      : "select=*&order=priority.asc";
+    return sbGet("boss_video_links", q);
+  },
+
+  async setBossVideoLinks(bossId, orderedVideoIds) {
+    const token = requireAdminToken();
+    return sbRpc("admin_set_boss_video_links", {
+      p_token: token,
+      p_boss_id: bossId,
+      p_video_ids: orderedVideoIds || [],
+    });
+  },
+
   async deleteBossVideo(videoId) {
     const token = requireAdminToken();
     const storagePath = await sbRpc("admin_delete_boss_video", {

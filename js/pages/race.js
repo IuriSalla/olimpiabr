@@ -38,6 +38,7 @@ export async function renderRacePage(container, { currentUser, params, refreshAp
     deckVotes,
     deckSuggestions,
     bossVideos,
+    bossVideoLinks,
     cardCatalog,
     captains,
     currentWeek,
@@ -63,6 +64,7 @@ export async function renderRacePage(container, { currentUser, params, refreshAp
   let timerId = null;
 
   const deckMap = new Map(decks.map((d) => [d.id, d]));
+  const videoMap = new Map((bossVideos || []).map((v) => [v.id, v]));
   const cardMap = new Map(cardCatalog.map((c) => [c.id, c]));
   const captainMap = new Map((captains || []).map((c) => [c.id, c]));
   const userIsAdmin = isAdmin(currentUser);
@@ -100,9 +102,11 @@ export async function renderRacePage(container, { currentUser, params, refreshAp
     const showPhaseVideos = Boolean(featureFlags?.enablePhaseVideos);
     const approvedVideosForBoss =
       showPhaseVideos && activeBoss
-        ? (bossVideos || []).filter(
-            (v) => v.boss_id === activeBoss.id && v.status === "approved"
-          )
+        ? (bossVideoLinks || [])
+            .filter((vl) => vl.boss_id === activeBoss.id)
+            .sort((a, b) => a.priority - b.priority)
+            .map((vl) => videoMap.get(vl.video_id))
+            .filter((v) => Boolean(v) && v.status === "approved")
         : [];
     const pendingVideosForBoss =
       showPhaseVideos && activeBoss

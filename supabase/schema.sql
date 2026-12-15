@@ -184,10 +184,10 @@ create table if not exists public.deck_suggestions (
   created_at timestamptz not null default now()
 );
 
--- 8c. Vídeos das Fases enviados por jogadores (upload Storage ou link YouTube, com aprovação do Admin)
+-- 8c. Biblioteca de Vídeos do Clube (vinculados ao Deck; reutilizáveis em vários chefes via boss_video_links)
 create table if not exists public.boss_videos (
   id uuid primary key default gen_random_uuid(),
-  boss_id uuid not null references public.bosses(id) on delete cascade,
+  boss_id uuid references public.bosses(id) on delete set null,
   deck_id uuid references public.decks(id) on delete set null,
   title text not null,
   author text not null default 'Jogador',
@@ -199,6 +199,15 @@ create table if not exists public.boss_videos (
   file_size_bytes bigint,
   status text not null default 'pending' check (status in ('pending', 'approved', 'rejected')),
   created_at timestamptz not null default now()
+);
+
+-- 8d. Vínculo Vídeo <-> Chefe com prioridade (permite reutilizar o mesmo vídeo em vários chefes)
+create table if not exists public.boss_video_links (
+  id uuid primary key default gen_random_uuid(),
+  boss_id uuid not null references public.bosses(id) on delete cascade,
+  video_id uuid not null references public.boss_videos(id) on delete cascade,
+  priority integer not null default 1 check (priority >= 1),
+  unique (boss_id, video_id)
 );
 
 -- 9. Lançamentos de pontuação (em K) por chefe
@@ -320,6 +329,7 @@ alter table public.decks enable row level security;
 alter table public.boss_decks enable row level security;
 alter table public.deck_suggestions enable row level security;
 alter table public.boss_videos enable row level security;
+alter table public.boss_video_links enable row level security;
 alter table public.score_entries enable row level security;
 alter table public.deck_votes enable row level security;
 
@@ -336,6 +346,7 @@ create policy "Leitura decks" on public.decks for select using (true);
 create policy "Leitura boss_decks" on public.boss_decks for select using (true);
 create policy "Leitura deck_suggestions" on public.deck_suggestions for select using (true);
 create policy "Leitura boss_videos" on public.boss_videos for select using (true);
+create policy "Leitura boss_video_links" on public.boss_video_links for select using (true);
 create policy "Leitura score_entries" on public.score_entries for select using (true);
 create policy "Leitura deck_votes" on public.deck_votes for select using (true);
 
