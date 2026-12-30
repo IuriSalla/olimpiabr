@@ -19,7 +19,6 @@ import { openModal, closeModal } from "./modal.js";
 import { showToast } from "./toast.js";
 
 const MAX_SUPABASE_BYTES = 25 * 1024 * 1024;
-const MAX_YOUTUBE_BYTES = 250 * 1024 * 1024;
 
 export function openVideoUploadModal({
   weekBosses = [],
@@ -63,7 +62,7 @@ export function openVideoUploadModal({
             ? `
           <div class="tabs" role="tablist" aria-label="Destino do upload do vídeo">
             <button type="button" role="tab" class="tab-btn is-active" data-video-tab="youtube">
-              Enviar para YouTube (até 250 MB)
+              Enviar para YouTube (sem limite)
             </button>
             <button type="button" role="tab" class="tab-btn" data-video-tab="upload">
               Enviar para Supabase (até 25 MB)
@@ -78,7 +77,7 @@ export function openVideoUploadModal({
           <label for="vid-file" id="vid-file-label">
             ${
               sourceTab === "youtube"
-                ? "Arquivo de vídeo para subir no YouTube (MP4, WebM ou MOV — máx. 250 MB) *"
+                ? "Arquivo de vídeo para subir no YouTube (MP4, WebM ou MOV — tamanho ilimitado) *"
                 : "Arquivo de vídeo para Supabase (MP4, WebM ou MOV — máx. 25 MB) *"
             }
           </label>
@@ -215,7 +214,7 @@ export function openVideoUploadModal({
         const isYt = sourceTab === "youtube";
         if (fileLabel) {
           fileLabel.textContent = isYt
-            ? "Arquivo de vídeo para subir no YouTube (MP4, WebM ou MOV — máx. 250 MB) *"
+            ? "Arquivo de vídeo para subir no YouTube (MP4, WebM ou MOV — tamanho ilimitado) *"
             : "Arquivo de vídeo para Supabase (MP4, WebM ou MOV — máx. 25 MB) *";
         }
         if (ytFallback) ytFallback.hidden = !isYt;
@@ -248,11 +247,9 @@ export function openVideoUploadModal({
           updateModeHints();
           return;
         }
-        const maxBytes = sourceTab === "youtube" ? MAX_YOUTUBE_BYTES : MAX_SUPABASE_BYTES;
-        if (file.size > maxBytes) {
-          const limitLabel = sourceTab === "youtube" ? "250 MB" : "25 MB";
+        if (sourceTab === "upload" && file.size > MAX_SUPABASE_BYTES) {
           showToast(
-            `Arquivo muito grande (${formatFileSize(file.size)}). Limite neste modo: ${limitLabel}.`,
+            `Arquivo muito grande (${formatFileSize(file.size)}). Limite no Supabase: 25 MB. Use a aba YouTube (tamanho ilimitado).`,
             "error",
             5000
           );

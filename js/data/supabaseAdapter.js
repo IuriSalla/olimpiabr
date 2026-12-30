@@ -575,6 +575,14 @@ export const supabaseAdapter = {
     });
   },
 
+  async deleteBossCatalog(bossKey) {
+    const token = requireAdminToken();
+    return sbRpc("admin_delete_boss_catalog", {
+      p_token: token,
+      p_boss_key: bossKey,
+    });
+  },
+
   async getWeeks() {
     const rows = await sbGet("weeks", "select=*&order=start_at.desc");
     return rows.map((w) => ({ ...w, min_points_k: normalizeNumber(w.min_points_k, 100) }));
@@ -749,11 +757,7 @@ export const supabaseAdapter = {
    * e envia o arquivo de vídeo direto para o YouTube com barra de progresso real.
    */
   async uploadBossVideoToYoutube(file, { title, description = "", onProgress } = {}) {
-    const MAX_BYTES = 250 * 1024 * 1024;
     if (!file) throw new Error("Selecione um arquivo de vídeo.");
-    if (file.size > MAX_BYTES) {
-      throw new Error("O vídeo ultrapassa o limite de 250 MB.");
-    }
     const mime = file.type || "video/mp4";
 
     // 1. Pede a URL temporária de upload resumable para a Edge Function (secrets ficam no servidor)

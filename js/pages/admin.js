@@ -1527,6 +1527,47 @@ export async function renderAdminPage(container, { currentUser, refreshApp }) {
               .join("")}
           </div>
         </div>
+
+        <!-- Catálogo de Chefes cadastrados (permite adicionar ou remover chefes) -->
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title">Catálogo de Chefes (${bossCatalog.length})</h2>
+              <p class="card-muted">Chefes disponíveis para selecionar nas Fases 1, 2 e 3. Chefes não vinculados a nenhuma semana podem ser removidos.</p>
+            </div>
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-new-boss-catalog-2">${icon(
+              "plus",
+              14
+            )} Novo Chefe</button>
+          </div>
+          <div style="display:flex; flex-wrap:wrap; gap:0.55rem;">
+            ${bossCatalog
+              .map((bc) => {
+                const inUseCount = bosses.filter((b) => b.boss_key === bc.boss_key).length;
+                return `
+                <div style="display:flex; align-items:center; gap:0.5rem; padding:0.45rem 0.65rem; background:var(--surface-2); border:1px solid var(--border-subtle); border-radius:var(--radius-sm);">
+                  <span>${escapeHtml(bc.emblem || "👹")} <strong>${escapeHtml(bc.name)}</strong></span>
+                  ${
+                    inUseCount > 0
+                      ? `<span class="badge badge-neutral" style="font-size:0.68rem;">em ${inUseCount} fase${
+                          inUseCount === 1 ? "" : "s"
+                        }</span>`
+                      : ""
+                  }
+                  <button
+                    type="button"
+                    class="btn btn-danger btn-icon"
+                    style="min-width:26px; height:26px; padding:0.2rem;"
+                    data-del-boss-catalog="${escapeHtml(bc.boss_key)}"
+                    title="Remover ${escapeHtml(bc.name)}"
+                    aria-label="Remover ${escapeHtml(bc.name)}"
+                  >${icon("x", 13)}</button>
+                </div>
+              `;
+              })
+              .join("")}
+          </div>
+        </div>
       </div>
     `;
 
@@ -1821,6 +1862,21 @@ export async function renderAdminPage(container, { currentUser, refreshApp }) {
     }
 
     mount.querySelector("#btn-new-boss-catalog")?.addEventListener("click", () => openBossCatalogModal());
+    mount.querySelector("#btn-new-boss-catalog-2")?.addEventListener("click", () => openBossCatalogModal());
+    mount.querySelectorAll("[data-del-boss-catalog]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const key = btn.dataset.delBossCatalog;
+        const bc = bossCatalog.find((b) => b.boss_key === key);
+        if (!bc || !window.confirm(`Remover o chefe "${bc.name}" do catálogo?`)) return;
+        try {
+          await repository.deleteBossCatalog(key);
+          showToast(`Chefe "${bc.name}" removido do catálogo.`, "warning");
+          await refreshApp();
+        } catch (err) {
+          showToast(err.message || "Não foi possível remover o chefe.", "error", 4500);
+        }
+      });
+    });
     mount.querySelector("#btn-new-week")?.addEventListener("click", () => openWeekModal());
     mount.querySelector("#admin-bosses-week-select")?.addEventListener("change", (e) => {
       rememberedWeekId = e.target.value;
@@ -2081,7 +2137,7 @@ export async function renderAdminPage(container, { currentUser, refreshApp }) {
             <div>
               <strong>Vídeos das Fases — Upload automático no YouTube (embutido)</strong>
               <div class="card-muted" style="font-size:0.8rem;">
-                Permite aos jogadores subir arquivos de vídeo (até 250 MB) direto para o canal do YouTube via API (sem gastar Storage), rodando embutido na fase após aprovação do Admin.
+                Permite aos jogadores subir arquivos de vídeo (tamanho ilimitado) direto para o canal do YouTube via API (sem gastar Storage), rodando embutido na fase após aprovação do Admin.
               </div>
             </div>
             <input type="checkbox" name="enable_phase_videos_youtube" ${

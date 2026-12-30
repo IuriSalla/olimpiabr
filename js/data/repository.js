@@ -169,6 +169,12 @@ export const repository = {
     await repository.getBossCatalog();
     return saved;
   },
+  deleteBossCatalog: async (bossKey) => {
+    const ok = await activeAdapter.deleteBossCatalog(bossKey);
+    invalidate("boss_catalog");
+    await repository.getBossCatalog();
+    return ok;
+  },
   getWeeks: () => getCached("weeks", () => activeAdapter.getWeeks()),
   upsertWeek: async (week) => {
     const saved = await activeAdapter.upsertWeek(week);

@@ -73,8 +73,8 @@ Deno.serve(async (req) => {
     const fileSize = Number(payload?.fileSize) || 0;
     const origin = req.headers.get("origin") || "https://iurisalla.github.io";
 
-    if (fileSize <= 0 || fileSize > 250 * 1024 * 1024) {
-      return jsonResponse({ error: "Tamanho de vídeo inválido (máximo 250 MB)." }, 400);
+    if (fileSize <= 0) {
+      return jsonResponse({ error: "Tamanho de vídeo inválido." }, 400);
     }
 
     // 2. Troca o refresh_token por um access_token fresco do Google OAuth2

@@ -612,6 +612,25 @@ begin
 end;
 $$;
 
+create or replace function public.admin_delete_boss_catalog(
+  p_token text,
+  p_boss_key text
+)
+returns boolean
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  perform public.assert_admin_token(p_token);
+  if exists (select 1 from public.bosses where boss_key = p_boss_key) then
+    raise exception 'Este chefe está vinculado a uma ou mais semanas. Troque o chefe nessas semanas antes de removê-lo.';
+  end if;
+  delete from public.boss_catalog where boss_key = p_boss_key;
+  return true;
+end;
+$$;
+
 create or replace function public.admin_upsert_week(
   p_token text,
   p_id uuid,
@@ -1367,6 +1386,7 @@ grant execute on function public.player_login_password(uuid, text) to anon, auth
 grant execute on function public.admin_reset_player_password(text, uuid) to anon, authenticated;
 grant execute on function public.admin_toggle_player_active(text, uuid, boolean) to anon, authenticated;
 grant execute on function public.admin_upsert_boss_catalog(text, text, text, text, text) to anon, authenticated;
+grant execute on function public.admin_delete_boss_catalog(text, text) to anon, authenticated;
 grant execute on function public.admin_upsert_week(text, uuid, text, timestamptz, timestamptz, text, numeric, text[]) to anon, authenticated;
 grant execute on function public.admin_delete_week(text, uuid) to anon, authenticated;
 grant execute on function public.admin_upsert_boss(text, uuid, text, text, text, text) to anon, authenticated;
